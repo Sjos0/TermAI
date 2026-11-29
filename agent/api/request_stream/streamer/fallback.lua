@@ -8,9 +8,12 @@ return function(M)
   -- ou (nil, last_error) quando nenhum fallback responde.
   function M_.tentar_fallbacks(ctx, role, last_error, rcfg)
     if ctx._fallback_suppress then return nil, last_error end
-        local model_cfg = ctx.cfg and ctx.cfg.agents and ctx.cfg.agents.defaults
-                          and ctx.cfg.agents.defaults.model or {}
-        local fallbacks = model_cfg.fallbacks or {}
+        local fallbacks = ctx.model_fallbacks
+        if type(fallbacks) ~= "table" then
+          local model_cfg = ctx.cfg and ctx.cfg.agents and ctx.cfg.agents.defaults
+                            and ctx.cfg.agents.defaults.model or {}
+          fallbacks = model_cfg.fallbacks or {}
+        end
         local original_active = ctx.active
         for _, ref in ipairs(fallbacks) do
           if type(ref) == "string" and ref ~= "" and ref ~= original_active.ref then
@@ -49,7 +52,24 @@ return function(M)
     local ui = require("ui")
     if ui.clear_retry_lines then ui.clear_retry_lines() end
     local recover_line = recovery.recover_tool_seq(ctx.msgs)
-    local msg = "Falha após " .. rcfg.max_retries .. " tentativas — " .. tostring(last_error or "")
+    local attempts = rcfg.keys_total and rcfg.keys_total > 1
+      and (tostring(rcfg.max_retries) .. " tentativas por chave ("
+        .. tostring(rcfg.keys_total) .. " chaves)")
+      or (tostring(rcfg.max_retries) .. " tentativas")
+    local msg = "Falha após " .. attempts .. " — " .. tostring(last_error or "")
+    local summaries = {}
+    for _, model in ipairs(ctx._key_attempt_summaries or {}) do
+      local keys = {}
+      for _, item in ipairs(model.keys or {}) do
+        keys[#keys + 1] = string.format("%d/%d (%d tent.)",
+          item.index or 0, model.total or 0, item.attempts or 0)
+      end
+      summaries[#summaries + 1] = tostring(model.model) .. ": "
+        .. (#keys > 0 and table.concat(keys, ", ") or "sem tentativa")
+    end
+    if #summaries > 0 then
+      msg = msg .. " · chaves: " .. table.concat(summaries, " | ")
+    end
     if ui.show_api_error then
       ui.show_api_error(msg, recover_line)
     end
