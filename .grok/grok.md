@@ -785,3 +785,12 @@ Inclui #305 fundo seletivo + #307 TAB expand.
 **Sensibilidade (o ponto da tarefa):** ANTES do reforco, spec antigo + defeito (`is_hr_line` fora do ramo do `ai_msg`, `ui/messages.lua:74`) -> `ALL OK` (cegueira provada). DEPOIS do reforco + defeito -> `FAILURES: 8` (as 8 combinacoes `ai_msg` x tw{40,50,54,80} x hr{---,***}); larguras 41/51/55/81 (estouram tw por 1); `ai_msg_stream` segue OK (linha 109 intacta). DEPOIS do reforco + correcao -> `ALL OK` com larguras exatas 40/50/54/80.
 **Divergencia de numero (medida, nao copiada):** o orquestrador reportou '42' (tw=40). Com o input do spec (`antes\n---\ndepois`, HR na 2a linha, prefixo de 1 espaco) a pior largura real e **41**. O '42' vem de HR na 1a linha (prefixo `⬤ ` = 2 colunas) — confirmei empiricamente (1a linha->42, 2a->41). Ambos estouram tw e a assercao trava os dois.
 **Author:** Grok (xAI)
+
+## 2026-11-28 - [release v1.42.2]
+**Tipo:** PATCH — correções de responsividade e refatoração interna, sem quebra de compatibilidade.
+**Inclui:**
+- PR #378 / Issue #375: menu de Requisições responsivo em CLI/TUI, wrapping conforme largura real (20–31, 40, 50 e 80 colunas), preservando ANSI/UTF-8 e dividindo tokens longos sem truncamento.
+- PR #364 / Issue #363: extração de flush_init e idle_poll para agent/main_loop/, mantendo o contrato público M.run(ctx) e deixando agent/main_loop.lua como orquestrador.
+**Integração:** #378 merge f0e225c7a012aad2cc68bd5fc62dfdbdb9fa2bef; #364 merge cb76ae8389e151dab64aabcd838cd140a9ae4fe3.
+**CI pós-merge:** run 46206850067 (após #378) SUCCESS; run 46207242351 (após #364) SUCCESS.
+**Author:** Ameno (orquestrador)
