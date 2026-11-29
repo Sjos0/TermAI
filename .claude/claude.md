@@ -987,3 +987,11 @@ Varredura token: memória e repo limpos; autonomia sem valor secreto.
 **Evidência:** HEAD revisado d489eaf; fallback_keys_spec.lua 91 aprovados/0 falhas, fallback_health_spec.lua 14/0, fallback_summary_spec.lua 9/0; largura_wrap_integration_spec.lua, largura_conservadora_spec.lua e larguras_responsivas_331_spec.lua ALL OK. CI da PR #377 2/2 verde; CI da main após o merge 6a7f973 concluída com sucesso.
 **Fora desta release:** #375 / PR #378 permanece aberta por conflito add/add após a integração da #377; #363 / PR #364 permanece sem aprovação explícita do Code Reviewer.
 **Author:** Ameno (orquestrador) / Ag. Code Reviewer (revisão independente)
+
+## Release v1.42.2 — 2026-11-28
+- PATCH sobre v1.42.1; inclui exclusivamente entregas já integradas na main.
+- PR #378 / Issue #375: menu de Requisições responsivo em CLI/TUI, com wrapping por largura real (20–31/40/50/80 colunas), preservação de ANSI/UTF-8 e sem truncamento de tokens longos.
+- PR #364 / Issue #363: extração de flush_init e idle_poll para agent/main_loop/; contrato M.run(ctx) preservado.
+- Commits de merge: #378 f0e225c7a012aad2cc68bd5fc62dfdbdb9fa2bef; #364 cb76ae8389e151dab64aabcd838cd140a9ae4fe3.
+- CI da main pós-merge aprovada: runs 46206850067 e 46207242351.
+- Próxima tag SemVer: v1.42.2.
