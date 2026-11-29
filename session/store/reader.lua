@@ -7,6 +7,7 @@ local M = {}
 -- ── Leitura de todas as entradas (Completo) ─────────────────────────
 function M.read_entries(session_id)
   local path = common.jsonl_path(session_id)
+  if not path then return {} end
   local f = io.open(path, "r")
   if not f then return {} end
   local entries = {}
@@ -36,6 +37,7 @@ end
 -- posteriores à última compactação, ignorando o lixo antigo do JSONL.
 function M.read_active_entries(session_id)
   local path = common.jsonl_path(session_id)
+  if not path then return {} end
   local f = io.open(path, "r")
   if not f then return {} end
 

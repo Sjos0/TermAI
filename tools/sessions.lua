@@ -37,13 +37,17 @@ function M.register(tools)
       end
 
       if session_id == "" then session_id = nil end
-      if session_id ~= nil and type(session_id) ~= "string" then
-        return "Error: session_id must be a string"
+      local common = require("session.store.common")
+      if session_id ~= nil and not common.is_valid_session_id(session_id) then
+        return "[FAIL] session_id inválido: use apenas letras, números, '_', '-' ou ':'"
       end
 
       local session = require("session")
       local store   = require("session.store")
       local target  = session_id or session.current()
+      if not common.is_valid_session_id(target) then
+        return "[FAIL] Nenhuma sessão válida foi selecionada"
+      end
       local entries = store.read_entries(target)
       if #entries == 0 then return "Sessão não encontrada ou vazia: " .. target end
       local result = "Histórico da sessão " .. target .. ":\n\n"

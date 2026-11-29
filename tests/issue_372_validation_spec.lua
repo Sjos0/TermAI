@@ -58,8 +58,9 @@ end
 local function expect_session_error(arg, label)
   session_calls = {}
   local ok, result = pcall(sessions_history, arg)
-  check(ok and type(result) == "string" and result:find("Error:", 1, true) == 1,
-    label .. " retorna erro controlado")
+  check(ok and type(result) == "string" and result:find("[FAIL]", 1, true) == 1,
+    label .. " retorna falha reconhecida pelo protocolo do Harness")
+  check(not require("lib.result").sucesso(result), label .. " é classificado como falha")
   check(#session_calls == 0, label .. " não encaminha ID inválido ao store")
 end
 
@@ -73,6 +74,10 @@ expect_session_error(42, "sessions_history(42)")
 expect_session_error({session_id = false}, "session_id=false")
 expect_session_error({session_id = 42}, "session_id numérico")
 expect_session_error({session_id = {}}, "session_id tabela")
+expect_session_error({session_id = "../outside"}, "session_id com traversal")
+expect_session_error({session_id = "../../../../../../tmp/probe"}, "session_id com traversal profundo")
+expect_session_error({session_id = "/tmp/probe"}, "session_id absoluto")
+expect_session_error({session_id = "..\\outside"}, "session_id com barra invertida")
 
 session_calls = {}
 local valid_scalar_ok, valid_scalar_result = pcall(sessions_history, "past-session")
@@ -145,7 +150,7 @@ local function expect_edit_rejected(edit, label)
     path = file_path,
     edits = {edit},
   })
-  check(ok and type(result) == "string" and result:find("Error:", 1, true) == 1,
+  check(ok and type(result) == "string" and result:find("[FAIL]", 1, true) == 1,
     label .. " retorna erro controlado")
   check(read_content() == before, label .. " não modifica o arquivo")
 end
@@ -174,6 +179,42 @@ expect_edit_rejected(
   {old_text = "beta", new_text = {}},
   "Edit por old_text com new_text tabela"
 )
+expect_edit_rejected(
+  {old_text = 42, new_text = "replacement"},
+  "Edit por old_text numérico"
+)
+expect_edit_rejected(
+  {old_text = false, new_text = "replacement"},
+  "Edit por old_text booleano"
+)
+expect_edit_rejected(
+  {start_line = "2", new_text = "replacement"},
+  "Edit por start_line string"
+)
+expect_edit_rejected(
+  {start_line = 2, end_line = "2", new_text = "replacement"},
+  "Edit por end_line string"
+)
+expect_edit_rejected(
+  {start_line = 2, end_line = false, new_text = "replacement"},
+  "Edit por end_line booleano"
+)
+expect_edit_rejected(
+  {start_line = 1.5, new_text = "replacement"},
+  "Edit por start_line fracionário"
+)
+expect_edit_rejected(
+  {start_line = 2, end_line = 1, new_text = "replacement"},
+  "Edit por end_line anterior ao start_line"
+)
+expect_edit_rejected(
+  {end_line = 2, new_text = "replacement"},
+  "Edit por end_line sem start_line"
+)
+expect_edit_rejected(
+  {start_line = 2, old_text = "beta", new_text = "replacement"},
+  "Edit com seletores old_text e start_line conflitantes"
+)
 
 local new_text_required = false
 for _, field in ipairs(edit_schema.properties.edits.items.required or {}) do
@@ -182,36 +223,81 @@ end
 check(new_text_required, "schema continua declarando new_text como obrigatório")
 
 write_content("alpha\nbeta\n")
-local line_replace_ok = pcall(edit_handler, {
+local line_replace_ok, line_replace_result = pcall(edit_handler, {
   path = file_path,
   edits = {{start_line = 2, end_line = 2, new_text = "replacement"}},
 })
-check(line_replace_ok and read_content() == "alpha\nreplacement\n",
+check(line_replace_ok and require("lib.result").sucesso(line_replace_result)
+    and read_content() == "alpha\nreplacement\n",
   "Edit por linhas aceita new_text string")
 
 write_content("alpha\nbeta\n")
-local line_delete_ok = pcall(edit_handler, {
+local line_delete_ok, line_delete_result = pcall(edit_handler, {
   path = file_path,
   edits = {{start_line = 2, end_line = 2, new_text = ""}},
 })
-check(line_delete_ok and read_content() == "alpha\n\n",
+check(line_delete_ok and require("lib.result").sucesso(line_delete_result)
+    and read_content() == "alpha\n\n",
   "Edit por linhas aceita string vazia sem remover o separador da linha")
 
 write_content("alpha\nbeta\n")
-local exact_replace_ok = pcall(edit_handler, {
+local exact_replace_ok, exact_replace_result = pcall(edit_handler, {
   path = file_path,
   edits = {{old_text = "beta", new_text = "replacement"}},
 })
-check(exact_replace_ok and read_content() == "alpha\nreplacement\n",
+check(exact_replace_ok and require("lib.result").sucesso(exact_replace_result)
+    and read_content() == "alpha\nreplacement\n",
   "Edit por old_text aceita new_text string")
 
 write_content("alpha\nbeta\n")
-local exact_delete_ok = pcall(edit_handler, {
+local exact_delete_ok, exact_delete_result = pcall(edit_handler, {
   path = file_path,
   edits = {{old_text = "beta\n", new_text = ""}},
 })
-check(exact_delete_ok and read_content() == "alpha\n",
+check(exact_delete_ok and require("lib.result").sucesso(exact_delete_result)
+    and read_content() == "alpha\n",
   "Edit por old_text preserva exclusão intencional com string vazia")
+
+
+-- A fronteira call_structured -> lib.result -> tracker precisa preservar o status
+-- de falha usado pelo executor nativo do Harness.
+local original_hooks = package.loaded["agent.hooks.engine"]
+package.loaded["agent.hooks.engine"] = {
+  run = function() return true end,
+}
+local tools_mod = {registry = {}}
+tools_mod.registry.Edit = {execute = edit_handler, schema = edit_schema}
+require("tools.chamada")(tools_mod, {}, require("json"), function() return {} end)
+local result_helper = require("lib.result")
+local tracker = require("agent.loop.tool_runner.tracker")
+
+write_content("alpha\nbeta\n")
+local invalid_args = {path = file_path, edits = {{old_text = 42, new_text = "replacement"}}}
+local invalid_result = tools_mod.call_structured("Edit", invalid_args, {skip_pretool = true})
+local invalid_success = result_helper.sucesso(invalid_result)
+local invalid_ctx = {}
+tracker.track_file(invalid_ctx, "Edit", invalid_args, invalid_success)
+check(not invalid_success, "call_structured classifica Edit inválido como falha")
+check(invalid_ctx.session_files == nil or not (invalid_ctx.session_files.edited
+    and invalid_ctx.session_files.edited.set[file_path]),
+  "Edit inválido não entra no tracker nem em <edited_files>")
+check(read_content() == "alpha\nbeta\n", "Edit inválido via call_structured preserva o arquivo")
+
+write_content("alpha\nbeta\n")
+local valid_args = {path = file_path, edits = {{old_text = "beta", new_text = "replacement"}}}
+local valid_result = tools_mod.call_structured("Edit", valid_args, {skip_pretool = true})
+local valid_success = result_helper.sucesso(valid_result)
+local valid_ctx = {}
+tracker.track_file(valid_ctx, "Edit", valid_args, valid_success)
+check(valid_success and valid_ctx.session_files.edited.set[file_path],
+  "Edit válido continua como sucesso e entra no tracker")
+
+write_content("alpha\nbeta\n")
+local delete_args = {path = file_path, edits = {{old_text = "beta\n", new_text = ""}}}
+local delete_result = tools_mod.call_structured("Edit", delete_args, {skip_pretool = true})
+check(result_helper.sucesso(delete_result) and read_content() == "alpha\n",
+  "exclusão explícita com new_text vazio continua como sucesso")
+package.loaded["agent.hooks.engine"] = original_hooks
 
 os.remove(file_path)
 tmp.cleanup()

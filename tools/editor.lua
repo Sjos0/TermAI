@@ -16,6 +16,10 @@ local function write_file(path, content)
   f:write(content); f:close()
   return true
 end
+local function fail(message) return "[FAIL] " .. message end
+local function is_positive_integer(value)
+  return type(value) == "number" and value > 0 and value % 1 == 0
+end
 function editor.replace_multi(path, patches)
   return engine.replace_multi(path, patches, read_file, write_file)
 end
@@ -32,30 +36,56 @@ function editor.register_tools(tools_mod, helpers)
     function(arg)
       if type(arg) == "table" then
         -- v2: JSON structured {path, edits:[{old_text?,new_text,start_line?,end_line?}]}
-        local path_raw = arg.path or ""
-        local edits_in = arg.edits or {}
-        if path_raw == "" then return "Error: campo 'path' é obrigatório" end
-        if #edits_in == 0  then return "Error: campo 'edits' não pode ser vazio" end
+        local path_raw = arg.path
+        local edits_in = arg.edits
+        if type(path_raw) ~= "string" or path_raw == "" then
+          return fail("campo 'path' é obrigatório e deve ser uma string")
+        end
+        if type(edits_in) ~= "table" then
+          return fail("campo 'edits' deve ser uma lista")
+        end
+        if #edits_in == 0 then return fail("campo 'edits' não pode ser vazio") end
         local path_exp = expand(path_raw)
         local edits = {}
         for i, e in ipairs(edits_in) do
           if type(e) ~= "table" then
-            return string.format("Error: edit[%d] must be an object", i)
+            return fail(string.format("edit[%d] deve ser um objeto", i))
           end
           if type(e.new_text) ~= "string" then
-            return string.format("Error: edit[%d] requires 'new_text' as a string", i)
+            return fail(string.format("edit[%d] exige 'new_text' como string", i))
           end
-          if e.start_line then
+
+          local has_start = e.start_line ~= nil
+          local has_end = e.end_line ~= nil
+          local has_old = e.old_text ~= nil
+          if has_start or has_end then
+            if not has_start then
+              return fail(string.format("edit[%d]: 'end_line' exige 'start_line'", i))
+            end
+            if has_old then
+              return fail(string.format("edit[%d]: use 'old_text' ou 'start_line', não ambos", i))
+            end
+            if not is_positive_integer(e.start_line) then
+              return fail(string.format("edit[%d]: 'start_line' deve ser um inteiro positivo", i))
+            end
+            local end_line = e.start_line
+            if has_end then end_line = e.end_line end
+            if not is_positive_integer(end_line) or end_line < e.start_line then
+              return fail(string.format("edit[%d]: 'end_line' deve ser um inteiro positivo maior ou igual a 'start_line'", i))
+            end
             edits[#edits + 1] = {
               type = "lines",
-              ls   = tonumber(e.start_line),
-              le   = tonumber(e.end_line or e.start_line),
+              ls   = e.start_line,
+              le   = end_line,
               new  = e.new_text,
             }
-          elseif e.old_text then
+          elseif has_old then
+            if type(e.old_text) ~= "string" then
+              return fail(string.format("edit[%d]: 'old_text' deve ser uma string", i))
+            end
             edits[#edits + 1] = {old = e.old_text, new = e.new_text}
           else
-            return string.format("Error: edit[%d] precisa de 'old_text' ou 'start_line'", i)
+            return fail(string.format("edit[%d] precisa de 'old_text' ou 'start_line'", i))
           end
         end
         -- v3: captura conteudo ANTES da edicao para montar o diff depois.
@@ -68,7 +98,7 @@ function editor.register_tools(tools_mod, helpers)
         -- Legado: formato merge conflict (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE)
         local edit_parser = require("tools.editor.edit_parser")
         local path_p, edits_p, err = edit_parser.parse(arg)
-        if not path_p then return "Error: " .. (err or "invalid format") end
+        if not path_p then return fail(err or "formato inválido") end
         path_p = expand(path_p)
         -- v3: captura conteudo ANTES da edicao para montar o diff depois.
         local before_content = read_file(path_p)
