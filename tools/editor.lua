@@ -39,15 +39,21 @@ function editor.register_tools(tools_mod, helpers)
         local path_exp = expand(path_raw)
         local edits = {}
         for i, e in ipairs(edits_in) do
+          if type(e) ~= "table" then
+            return string.format("Error: edit[%d] must be an object", i)
+          end
+          if type(e.new_text) ~= "string" then
+            return string.format("Error: edit[%d] requires 'new_text' as a string", i)
+          end
           if e.start_line then
             edits[#edits + 1] = {
               type = "lines",
               ls   = tonumber(e.start_line),
               le   = tonumber(e.end_line or e.start_line),
-              new  = e.new_text or "",
+              new  = e.new_text,
             }
           elseif e.old_text then
-            edits[#edits + 1] = {old = e.old_text, new = e.new_text or ""}
+            edits[#edits + 1] = {old = e.old_text, new = e.new_text}
           else
             return string.format("Error: edit[%d] precisa de 'old_text' ou 'start_line'", i)
           end

@@ -29,9 +29,18 @@ function M.register(tools)
   tools.register("sessions_history",
     [==[Read the message history of one conversation session. Long messages are shortened to 500 characters, and compaction summaries appear as COMPACTION entries. Use it to review what happened in a past session; get the id from sessions_list. Without session_id, the active session is read. Do not use it to check the size of the current conversation; use session_status for that. Example: session_id 'a1b2c3'.]==],
     function(arg)
-      local session_id = type(arg) == "table"
-        and (arg.session_id or nil)
-        or (arg ~= "" and arg or nil)
+      local session_id
+      if type(arg) == "table" then
+        session_id = arg.session_id
+      elseif arg ~= nil then
+        session_id = arg
+      end
+
+      if session_id == "" then session_id = nil end
+      if session_id ~= nil and type(session_id) ~= "string" then
+        return "Error: session_id must be a string"
+      end
+
       local session = require("session")
       local store   = require("session.store")
       local target  = session_id or session.current()
