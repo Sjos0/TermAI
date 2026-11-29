@@ -978,3 +978,12 @@ Varredura token: memória e repo limpos; autonomia sem valor secreto.
 **Spec:** `tests/messages_hr_display_spec.lua` mede a largura maxima das linhas (tw 40/50/54/80); falha se o defeito voltar (9 falhas verificadas pelo orquestrador).
 **Achado adjacente (fora desta release):** #358 — `wrap_para` nao faz hard-break em sequencia longa sem espaco. Pre-existente, severidade baixa.
 **Author:** Ameno (orquestrador) / Grok (xAI) (implementacao)
+
+## 2026-11-28 - [release v1.42.1]
+**Tipo:** PATCH.
+**Correções incluídas:**
+- #376 / PR #377 — separa identidade da API Key dos metadados de saúde nas listas CLI/TUI; preserva a máscara e mantém saúde/data em linha secundária.
+- #379 / PR #377 — corrige o padrão Lua inválido no spec tests/fallback_keys_spec.lua, que abortava com invalid pattern capture.
+**Evidência:** HEAD revisado d489eaf; fallback_keys_spec.lua 91 aprovados/0 falhas, fallback_health_spec.lua 14/0, fallback_summary_spec.lua 9/0; largura_wrap_integration_spec.lua, largura_conservadora_spec.lua e larguras_responsivas_331_spec.lua ALL OK. CI da PR #377 2/2 verde; CI da main após o merge 6a7f973 concluída com sucesso.
+**Fora desta release:** #375 / PR #378 permanece aberta por conflito add/add após a integração da #377; #363 / PR #364 permanece sem aprovação explícita do Code Reviewer.
+**Author:** Ameno (orquestrador) / Ag. Code Reviewer (revisão independente)
