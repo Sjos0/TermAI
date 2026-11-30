@@ -259,6 +259,22 @@ check(exact_delete_ok and require("lib.result").sucesso(exact_delete_result)
   "Edit por old_text preserva exclusão intencional com string vazia")
 
 
+-- JSON null no meio da lista não pode fazer o handler aplicar só o prefixo.
+write_content("alpha\nbeta\n")
+local sparse_before = read_content()
+local json = require("json")
+local sparse_args = json.decode(
+  '{"path":' .. json.encode(file_path)
+    .. ',"edits":[{"old_text":"alpha","new_text":"first"},null,'
+    .. '{"old_text":"beta","new_text":"second"}]}'
+)
+local sparse_ok, sparse_result = pcall(edit_handler, sparse_args)
+check(sparse_ok and type(sparse_result) == "string"
+    and sparse_result:find("[FAIL]", 1, true) == 1,
+  "Edit rejeita lista JSON com null entre alterações")
+check(read_content() == sparse_before,
+  "Edit com lista esparsa não aplica nenhuma alteração")
+
 -- A fronteira call_structured -> lib.result -> tracker precisa preservar o status
 -- de falha usado pelo executor nativo do Harness.
 local original_hooks = package.loaded["agent.hooks.engine"]
