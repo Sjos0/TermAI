@@ -12,6 +12,7 @@ local function shell_quote(value)
 end
 
 function M.available()
+  if not owner_pid then return false end
   if available ~= nil then return available end
   local pipe = io.popen("command -v flock >/dev/null 2>&1 && echo yes", "r")
   if not pipe then
