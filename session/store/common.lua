@@ -4,6 +4,10 @@ local M = {}
 local HOME = os.getenv("HOME") or "/data/data/com.termux/files/home"
 M.SESSIONS_DIR = HOME .. "/.TermAI/agents/main/sessions"
 
+-- Reutiliza caminhos verificados nas gravações repetidas da mesma sessão.
+local cached_sessions_dir
+local cached_paths = {}
+
 -- Session IDs are data, never path fragments. Generated IDs use TUI:main:<hex>,
 -- while the safe character set also preserves older alphanumeric IDs.
 function M.is_valid_session_id(session_id)
@@ -44,11 +48,17 @@ function M.jsonl_path(session_id)
   if not M.is_valid_session_id(session_id) then
     return nil, "session_id inválido"
   end
+  if cached_sessions_dir ~= M.SESSIONS_DIR then
+    cached_sessions_dir = M.SESSIONS_DIR
+    cached_paths = {}
+  end
   local file_name = session_id:gsub(":", "-") .. ".jsonl"
+  if cached_paths[file_name] then return cached_paths[file_name] end
   local path = resolve_session_file(file_name)
   if not path then
     return nil, "caminho de sessão inválido ou symlink não permitido"
   end
+  cached_paths[file_name] = path
   return path
 end
 
