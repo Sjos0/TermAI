@@ -263,7 +263,7 @@ check(exact_delete_ok and require("lib.result").sucesso(exact_delete_result)
 write_content("alpha\nbeta\n")
 local sparse_before = read_content()
 local json = require("json")
-local sparse_args = json.decode(
+local sparse_args = json.decode_preserve_array_nulls(
   '{"path":' .. json.encode(file_path)
     .. ',"edits":[{"old_text":"alpha","new_text":"first"},null,'
     .. '{"old_text":"beta","new_text":"second"}]}'
@@ -274,6 +274,19 @@ check(sparse_ok and type(sparse_result) == "string"
   "Edit rejeita lista JSON com null entre alterações")
 check(read_content() == sparse_before,
   "Edit com lista esparsa não aplica nenhuma alteração")
+
+write_content("alpha\nbeta\n")
+local trailing_before = read_content()
+local trailing_args = json.decode_preserve_array_nulls(
+  '{"path":' .. json.encode(file_path)
+    .. ',"edits":[{"old_text":"alpha","new_text":"first"},null]}'
+)
+local trailing_ok, trailing_result = pcall(edit_handler, trailing_args)
+check(trailing_ok and type(trailing_result) == "string"
+    and trailing_result:find("[FAIL]", 1, true) == 1,
+  "Edit rejeita null no fim da lista")
+check(read_content() == trailing_before,
+  "Edit com null final não aplica alterações parciais")
 
 -- A fronteira call_structured -> lib.result -> tracker precisa preservar o status
 -- de falha usado pelo executor nativo do Harness.
