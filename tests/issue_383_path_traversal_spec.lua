@@ -35,19 +35,19 @@ local valid_file = assert(io.open(valid_path, "w"))
 valid_file:write(json.encode({type = "session", id = valid_id}) .. "\n")
 valid_file:write(json.encode({type = "message", role = "user", content = "SAFE_SESSION_HISTORY"}) .. "\n")
 valid_file:close()
--- Reconsultas do mesmo ID reutilizam o caminho validado sem novo shell.
+-- O diretório só usa realpath uma vez; consultas repetidas validam o filho.
 local original_popen = io.popen
-local path_processes = 0
-io.popen = function(...)
-  path_processes = path_processes + 1
-  return original_popen(...)
+local realpath_calls = 0
+io.popen = function(command, ...)
+  if command:find("realpath", 1, true) then realpath_calls = realpath_calls + 1 end
+  return original_popen(command, ...)
 end
 for _ = 1, 25 do
   check(common.jsonl_path(valid_id) == valid_path,
-    "caminho validado é reutilizado")
+    "consulta repetida mantém o caminho seguro")
 end
 io.popen = original_popen
-check(path_processes == 0, "consultas repetidas não iniciam subprocessos")
+check(realpath_calls == 0, "consultas repetidas não repetem realpath")
 
 
 check(common.is_valid_session_id(valid_id), "ID gerado TUI:main:<hex> permanece válido")
