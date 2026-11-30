@@ -3,12 +3,9 @@
 local M = {}
 local available
 
-local owner_pid = tonumber(os.getenv("PPID"))
-if not owner_pid then
-  local owner = io.popen("echo $PPID", "r")
-  owner_pid = owner and tonumber(owner:read("*l")) or nil
-  if owner then owner:close() end
-end
+local owner = io.popen("echo $PPID", "r")
+local owner_pid = owner and tonumber(owner:read("*l")) or nil
+if owner then owner:close() end
 
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
