@@ -166,7 +166,7 @@ external_index:close()
 -- Também rejeita um SESSIONS_DIR que seja ele próprio um symlink.
 local original_sessions_dir = common.SESSIONS_DIR
 local root_link = sessions_dir .. "-link"
-local root_linked = os.execute("ln -s '" .. sessions_dir .. "' '" .. root_link .. "'")
+local root_linked = os.execute("ln -s '" .. external_index_dir .. "' '" .. root_link .. "'")
 check(root_linked == true, "fixture de diretório symlink criado")
 common.SESSIONS_DIR = root_link
 check(common.jsonl_path(valid_id) == nil, "helper rejeita SESSIONS_DIR simbólico")
