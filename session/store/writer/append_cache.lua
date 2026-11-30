@@ -43,8 +43,10 @@ function M.append(session_id, entry)
   end
 
   local ok = pcall(function()
-    active_file:write(json.encode(entry) .. "\n")
-    active_file:flush()
+    local wrote, write_err = active_file:write(json.encode(entry) .. "\n")
+    if not wrote then error(write_err or "falha ao gravar transcript") end
+    local flushed, flush_err = active_file:flush()
+    if not flushed then error(flush_err or "falha ao descarregar transcript") end
   end)
   if not ok then
     close_active()
