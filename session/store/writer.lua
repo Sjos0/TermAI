@@ -90,22 +90,13 @@ function M.list_transcript_files()
 end
 
 -- ── Sobrescrita atômica pós-compactação (POSIX rename) ─────────────────────
--- Purga todo o lixo obsoleto do disco: preserva apenas cabeçalho,
--- entrada de compactação e mensagens sobreviventes.
 function M.rewrite_compacted_session(session_id, key, summary, tokens_before, recent_msgs, details)
   if not recent_msgs or #recent_msgs == 0 then return false end
   if not get_index_mod().ensure_dir() then return false end
   local target_path = common.jsonl_path(session_id)
   if not target_path then return false end
   local tmp_file = target_path .. ".tmp"
-  -- Recusar se alguém plantou um symlink no caminho temporário (Issue #383 / review).
-  -- test -L retorna 0 quando é symlink; nesse caso abortamos antes de abrir.
-  local check = io.popen("test ! -L " .. string.format("%q", tmp_file) .. " && echo ok")
-  local check_out = check and check:read("*l") or nil
-  if check then check:close() end
-  if check_out ~= "ok" then return false end
-  -- Limpa resíduo regular anterior (não segue symlink porque já rejeitamos acima).
-  os.remove(tmp_file)
+  if not common.prepare_temp_file(tmp_file) then return false end
   local f = io.open(tmp_file, "w")
   if not f then return false end
   -- 1. Cabeçalho da sessão
