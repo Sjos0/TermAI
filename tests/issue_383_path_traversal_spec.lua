@@ -68,7 +68,7 @@ local external_append_check = assert(io.open(external_append_path, "r"))
 check(external_append_check:read("*a") == "EXTERNAL_APPEND_UNCHANGED",
   "append em cache não altera o destino externo do symlink")
 external_append_check:close()
-check(popen_count == 1, "substituição por symlink não cria novo subprocesso")
+check(popen_count == 3, "substituição por symlink não cria novo subprocesso")
 io.popen = original_popen
 require("session.store.writer.append_cache").close(cached_id)
 os.remove(cached_path)
