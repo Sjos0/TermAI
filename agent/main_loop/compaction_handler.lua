@@ -47,9 +47,9 @@ local function handle(ctx, flush_msgs_start)
       .. " O histórico foi protegido e mantido intacto.\27[0m\n\n")
     io.flush()
   elseif resultado == "store_busy" then
-    io.write("\\n\\27[38;5;220m[WARN] Outra instância está usando este histórico. "
+    io.write("\n\27[38;5;220m[WARN] Outra instância está usando este histórico. "
       .. "A compactação foi cancelada sem alterar o histórico. Feche a outra instância "
-      .. "e tente novamente.\\27[0m\\n\\n")
+      .. "e tente novamente.\27[0m\n\n")
     io.flush()
   elseif resultado == "thrashing" then
     io.write("\n\27[38;5;203m[FAIL] Compactação pausada: mesmo após tentativas consecutivas + poda"
