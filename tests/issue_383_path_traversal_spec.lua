@@ -43,6 +43,7 @@ local external_append_path = tmp.dir() .. "/append_target.jsonl"
 local external_append = assert(io.open(external_append_path, "w"))
 external_append:write("EXTERNAL_APPEND_UNCHANGED")
 external_append:close()
+check(file_lock.available(), "flock disponível para coordenar gravações")
 local popen_count = 0
 local original_popen = io.popen
 io.popen = function(command, ...)
