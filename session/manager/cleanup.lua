@@ -37,15 +37,21 @@ local function cleanup(dry_run)
   end
 
   if not dry_run then
+    local deleted = {}
     for _, s in ipairs(removed) do
-      store.delete_file(s.id)
-      for i, idx_s in ipairs(state._index.sessions) do
-        if idx_s.id == s.id then
-          table.remove(state._index.sessions, i); break
+      if store.delete_file(s.id) then
+        deleted[#deleted + 1] = s
+        for i, idx_s in ipairs(state._index.sessions) do
+          if idx_s.id == s.id then
+            table.remove(state._index.sessions, i); break
+          end
         end
+      else
+        kept[#kept + 1] = s
       end
     end
     store.save_index(state._index)
+    removed = deleted
   end
 
   return removed, kept
