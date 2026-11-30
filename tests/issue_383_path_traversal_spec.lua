@@ -96,6 +96,35 @@ check(writer.delete_file(symlink_id) == false,
   "delete_file não remove destino externo via symlink")
 os.remove(symlink_path)
 
+-- Os arquivos temporários também não podem seguir symlinks preexistentes.
+local temp_target = tmp.dir() .. "/temp_target.jsonl"
+local target_file = assert(io.open(temp_target, "w"))
+target_file:write("EXTERNAL_DATA_UNCHANGED")
+target_file:close()
+local compact_tmp = valid_path .. ".tmp"
+local compact_linked = os.execute("ln -s '" .. temp_target .. "' '" .. compact_tmp .. "'")
+check(compact_linked == true, "fixture de symlink no temporário da sessão criado")
+check(writer.rewrite_compacted_session(valid_id, "key", "summary", 1,
+  {{role = "system"}, {role = "user", content = "new"}}) == false,
+  "compactação recusa symlink preexistente no .tmp")
+local target_check = assert(io.open(temp_target, "r"))
+check(target_check:read("*a") == "EXTERNAL_DATA_UNCHANGED",
+  "compactação não sobrescreve o destino externo")
+target_check:close()
+os.remove(compact_tmp)
+
+local index = require("session.store.index")
+local index_tmp = sessions_dir .. "/sessions.json.tmp"
+local index_linked = os.execute("ln -s '" .. temp_target .. "' '" .. index_tmp .. "'")
+check(index_linked == true, "fixture de symlink no temporário do índice criado")
+check(index.save_index({active = "bad", sessions = {}}) == false,
+  "save_index recusa symlink preexistente no .tmp")
+local index_target_check = assert(io.open(temp_target, "r"))
+check(index_target_check:read("*a") == "EXTERNAL_DATA_UNCHANGED",
+  "save_index não sobrescreve o destino externo")
+index_target_check:close()
+os.remove(index_tmp)
+
 -- Symlinks internos também são rejeitados: cada sessão deve ser arquivo próprio.
 local internal_link_id = "TUI:main:internal-link"
 local internal_link_path = assert(common.jsonl_path(internal_link_id))
@@ -128,6 +157,12 @@ local directory_mode = mode_pipe and mode_pipe:read("*l") or nil
 if mode_pipe then mode_pipe:close() end
 check(directory_mode == "700", "diretório de sessões fica restrito ao usuário")
 
+-- load_index não pode ler índice externo quando SESSIONS_DIR é symlink.
+local external_index_dir = tmp.dir() .. "/external_index"
+os.execute("mkdir -p '" .. external_index_dir .. "'")
+local external_index = assert(io.open(external_index_dir .. "/sessions.json", "w"))
+external_index:write('{"active":"outside","sessions":[{"id":"outside"}]}')
+external_index:close()
 -- Também rejeita um SESSIONS_DIR que seja ele próprio um symlink.
 local original_sessions_dir = common.SESSIONS_DIR
 local root_link = sessions_dir .. "-link"
@@ -136,6 +171,9 @@ check(root_linked == true, "fixture de diretório symlink criado")
 common.SESSIONS_DIR = root_link
 check(common.jsonl_path(valid_id) == nil, "helper rejeita SESSIONS_DIR simbólico")
 check(index.ensure_dir() == false, "ensure_dir não altera diretório apontado por symlink")
+local rejected_index = index.load_index()
+check(rejected_index.active == nil and #rejected_index.sessions == 0,
+  "load_index não lê índice fora de SESSIONS_DIR")
 common.SESSIONS_DIR = original_sessions_dir
 os.remove(root_link)
 
