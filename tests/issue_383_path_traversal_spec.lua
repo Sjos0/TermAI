@@ -78,7 +78,7 @@ check(writer.append_entry(locked_id, {type = "message", content = "before-lock"}
 local other_process_lock = file_lock.acquire_shared(locked_path)
 check(other_process_lock ~= nil, "segunda instância adquire lock compartilhado")
 local other_writer = assert(io.open(locked_path, "a"))
-other_writer:write(json.encode({type = "message", content = "other-process-append"}) .. "\\n")
+other_writer:write(json.encode({type = "message", content = "other-process-append"}) .. "\n")
 other_writer:close()
 check(writer.rewrite_compacted_session(locked_id, "key", "summary", 10,
   {{role = "system"}, {role = "user", content = "kept"}}) == false,
