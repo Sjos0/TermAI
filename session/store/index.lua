@@ -57,12 +57,7 @@ end
 function M.save_index(data)
   if not M.ensure_dir() then return false end
   local tmp_file = SESSIONS_FILE .. ".tmp"
-  -- Mesma proteção do writer: recusar symlink pré-plantado no .tmp
-  local check = io.popen("test ! -L " .. string.format("%q", tmp_file) .. " && echo ok")
-  local check_out = check and check:read("*l") or nil
-  if check then check:close() end
-  if check_out ~= "ok" then return false end
-  os.remove(tmp_file)
+  if not common.prepare_temp_file(tmp_file) then return false end
   local f = io.open(tmp_file, "w")
   if not f then return false end
   f:write(json.encode(data))
