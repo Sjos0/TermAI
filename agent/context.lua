@@ -92,7 +92,7 @@ function M.build(opts)
   if session_error then
     local message = "[FAIL] Armazenamento de sessões indisponível: " .. session_error
     if opts.is_subagent then error(message, 0) end
-    io.write(message .. "\\n")
+    io.write(message .. "\n")
     io.flush()
     os.exit(1)
   end
