@@ -15,10 +15,6 @@ return function(session_id, key, summary, tokens_before, recent_msgs, details,
     -- anexou mensagens ou compactou o histórico durante a geração do resumo,
     -- não substituímos o transcript com um snapshot obsoleto.
     local active_entries = reader.read_active_entries(session_id)
-    if not active_entries[1] or active_entries[1].type ~= "session"
-        or active_entries[1].id ~= session_id then
-      return false, "store_changed"
-    end
     local current_compaction_id
     local current_message_ids = {}
     for i = 1, #active_entries do
@@ -36,6 +32,12 @@ return function(session_id, key, summary, tokens_before, recent_msgs, details,
       return false, "store_changed"
     end
     if type(snapshot_ids) == "table" then
+      -- O snapshot deve apontar para um transcript existente. Cabeçalhos
+      -- antigos podem estar ausentes, mas, quando presentes, devem ser válidos.
+      if #active_entries == 0 then return false, "store_changed" end
+      if active_entries[1].type == "session" and active_entries[1].id ~= session_id then
+        return false, "store_changed"
+      end
       -- Rejeita tanto mensagens externas novas quanto mensagens do snapshot
       -- que desapareceram do disco desde que o contexto foi carregado.
       for id in pairs(current_message_ids) do
