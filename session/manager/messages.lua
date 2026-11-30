@@ -56,7 +56,10 @@ local function save_compaction(summary, tokens_before, recent_msgs, details)
   local key = s and s.key or "default"
   -- v3: sobrescrita atômica pós-compactação — purga lixo do disco
   if recent_msgs and #recent_msgs > 0 then
-    store.rewrite_compacted_session(state._current, key, summary, tokens_before, recent_msgs, details)
+    if not store.rewrite_compacted_session(
+      state._current, key, summary, tokens_before, recent_msgs, details) then
+      return false
+    end
   else
     -- fallback legado: se recent_msgs não foi fornecido, append normal
     local entry = {
@@ -67,7 +70,7 @@ local function save_compaction(summary, tokens_before, recent_msgs, details)
       timestamp     = date_utils.now_iso(),
     }
     if details then entry.details = details end
-    store.append_entry(state._current, entry)
+    if not store.append_entry(state._current, entry) then return false end
   end
   if s then
     s.compaction_count = (s.compaction_count or 0) + 1
@@ -75,6 +78,7 @@ local function save_compaction(summary, tokens_before, recent_msgs, details)
     s.last_activity    = date_utils.now_iso()
   end
   store.save_index(state._index)
+  return true
 end
 
 -- REQ-3: retorna (summary, details) da última compactação persistida
