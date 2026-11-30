@@ -31,9 +31,9 @@ local function handle(ctx, stamped_input, msgs_before, flush_msgs_start)
     -- O histórico é preservado. A requisição provavelmente falhará
     -- novamente, mas pelo menos não perdemos dados.
     if motivo == "store_busy" then
-      io.write("\\27[38;5;220m   [WARN] Outra instância está usando este histórico. "
+      io.write("\27[38;5;220m   [WARN] Outra instância está usando este histórico. "
         .. "A compactação foi cancelada sem alterar o histórico. Feche a outra instância "
-        .. "e tente novamente.\\27[0m\\n")
+        .. "e tente novamente.\27[0m\n")
       io.flush()
     elseif motivo == "api_error" or motivo == "thrashing" then
       io.write("\27[38;5;203m   [FAIL] Compactação de emergência falhou."
