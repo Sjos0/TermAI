@@ -263,11 +263,12 @@ check(exact_delete_ok and require("lib.result").sucesso(exact_delete_result)
 write_content("alpha\nbeta\n")
 local sparse_before = read_content()
 local json = require("json")
-local sparse_args = json.decode_preserve_array_nulls(
-  '{"path":' .. json.encode(file_path)
-    .. ',"edits":[{"old_text":"alpha","new_text":"first"},null,'
-    .. '{"old_text":"beta","new_text":"second"}]}'
-)
+local sparse_raw = '{"path":' .. json.encode(file_path)
+  .. ',"edits":[{"old_text":"alpha","new_text":"first"},null,'
+  .. '{"old_text":"beta","new_text":"second"}]}'
+local sparse_args = require("agent.api.request_stream.tool_parser").parse({
+  {id = "sparse-edit", name = "Edit", arguments = sparse_raw},
+})[1].args
 local sparse_ok, sparse_result = pcall(edit_handler, sparse_args)
 check(sparse_ok and type(sparse_result) == "string"
     and sparse_result:find("[FAIL]", 1, true) == 1,
@@ -277,10 +278,11 @@ check(read_content() == sparse_before,
 
 write_content("alpha\nbeta\n")
 local trailing_before = read_content()
-local trailing_args = json.decode_preserve_array_nulls(
-  '{"path":' .. json.encode(file_path)
-    .. ',"edits":[{"old_text":"alpha","new_text":"first"},null]}'
-)
+local trailing_raw = '{"path":' .. json.encode(file_path)
+  .. ',"edits":[{"old_text":"alpha","new_text":"first"},null]}'
+local trailing_args = require("agent.api.request_stream.tool_parser").parse({
+  {id = "trailing-edit", name = "Edit", arguments = trailing_raw},
+})[1].args
 local trailing_ok, trailing_result = pcall(edit_handler, trailing_args)
 check(trailing_ok and type(trailing_result) == "string"
     and trailing_result:find("[FAIL]", 1, true) == 1,
