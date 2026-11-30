@@ -3,6 +3,7 @@
 -- tracking cumulativo) — gravado na entry type=compaction quando presente.
 local json = require("json")
 local common = require("session.store.common")
+local append_cache = require("session.store.writer.append_cache")
 local M = {}
 
 -- Resolução dinâmica tardia para evitar referências circulares em runtime
@@ -12,13 +13,7 @@ end
 
 -- ── JSONL: append de entrada tipada ─────────────────────────────────────────
 function M.append_entry(session_id, entry)
-  local path = common.jsonl_path(session_id)
-  if not path then return false end
-  local f = io.open(path, "a")
-  if not f then return false end
-  f:write(json.encode(entry) .. "\n")
-  f:close()
-  return true
+  return append_cache.append(session_id, entry)
 end
 
 -- ── Header da sessão (auto-migra transcripts antigos) ───────────────────────
@@ -71,6 +66,7 @@ end
 function M.delete_file(session_id)
   local path = common.jsonl_path(session_id)
   if not path then return false end
+  append_cache.close(session_id)
   return os.remove(path)
 end
 
@@ -137,6 +133,8 @@ function M.rewrite_compacted_session(session_id, key, summary, tokens_before, re
     end
   end
   f:close()
+  -- Fecha o descritor antigo antes de substituir o transcript atomicamente.
+  append_cache.close(session_id)
   -- Substituição atômica via Rename POSIX
   local ok = os.rename(tmp_file, target_path)
   if not ok then
