@@ -17,7 +17,7 @@ function M.executar(flags)
   local _, flock_exit = run("command -v flock")
   if flock_exit ~= 0 then
     step_fail("flock não encontrado")
-    io.write("\\n  Instale a dependência com:\\n    pkg install util-linux\\n\\n")
+    io.write("\n  Instale a dependência com:\n    pkg install util-linux\n\n")
     os.exit(1)
   end
 
