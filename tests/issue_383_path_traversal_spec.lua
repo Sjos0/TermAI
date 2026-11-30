@@ -35,6 +35,40 @@ local valid_file = assert(io.open(valid_path, "w"))
 valid_file:write(json.encode({type = "session", id = valid_id}) .. "\n")
 valid_file:write(json.encode({type = "message", role = "user", content = "SAFE_SESSION_HISTORY"}) .. "\n")
 valid_file:close()
+-- O append do transcript reutiliza o descritor aberto: sem subprocesso por mensagem.
+local cached_id = "TUI:main:append-cache"
+local cached_path = sessions_dir .. "/TUI-main-append-cache.jsonl"
+local external_append_path = tmp.dir() .. "/append_target.jsonl"
+local external_append = assert(io.open(external_append_path, "w"))
+external_append:write("EXTERNAL_APPEND_UNCHANGED")
+external_append:close()
+local popen_count = 0
+local original_popen = io.popen
+io.popen = function(command, ...)
+  popen_count = popen_count + 1
+  return original_popen(command, ...)
+end
+check(writer.append_entry(cached_id, {type = "message", content = "first"}),
+  "primeira gravação abre e valida o transcript")
+for _ = 1, 25 do
+  check(writer.append_entry(cached_id, {type = "message", content = "cached"}),
+    "gravação seguinte reutiliza o descritor aberto")
+end
+check(popen_count == 1, "26 gravações usam uma única verificação externa")
+os.remove(cached_path)
+local cached_link = os.execute("ln -s '" .. external_append_path .. "' '" .. cached_path .. "'")
+check(cached_link == true, "symlink substituto criado após a abertura do descritor")
+check(writer.append_entry(cached_id, {type = "message", content = "must-not-follow-link"}),
+  "descritor aberto continua gravando sem seguir o symlink substituto")
+local external_append_check = assert(io.open(external_append_path, "r"))
+check(external_append_check:read("*a") == "EXTERNAL_APPEND_UNCHANGED",
+  "append em cache não altera o destino externo do symlink")
+external_append_check:close()
+check(popen_count == 1, "substituição por symlink não cria novo subprocesso")
+io.popen = original_popen
+require("session.store.writer.append_cache").close(cached_id)
+os.remove(cached_path)
+
 -- O diretório só usa realpath uma vez; consultas repetidas validam o filho.
 local original_popen = io.popen
 local realpath_calls = 0
