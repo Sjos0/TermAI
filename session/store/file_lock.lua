@@ -32,7 +32,7 @@ local function acquire(path, mode, wait_seconds)
   if not owner_pid then return nil end
   local command = "flock " .. flag .. " -w " .. tostring(wait_seconds)
     .. " " .. shell_quote(path)
-    .. " sh -c 'echo $; while kill -0 " .. tostring(owner_pid)
+    .. " sh -c 'echo $$; while kill -0 " .. tostring(owner_pid)
     .. " 2>/dev/null; do sleep 1; done' 2>/dev/null"
   local pipe = io.popen(command, "r")
   if not pipe then return nil end
