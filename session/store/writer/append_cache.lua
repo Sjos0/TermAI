@@ -9,7 +9,6 @@ local active_id
 local active_dir
 local active_file
 local active_lock
-local active_path
 
 local function close_active()
   if active_file then
@@ -19,7 +18,7 @@ local function close_active()
     end)
   end
   if active_lock then active_lock:release() end
-  active_id, active_dir, active_file, active_lock, active_path = nil, nil, nil, nil, nil
+  active_id, active_dir, active_file, active_lock = nil, nil, nil, nil
 end
 
 function M.close(session_id)
@@ -44,7 +43,6 @@ local function open_session(session_id)
   end
   active_id = session_id
   active_dir = common.SESSIONS_DIR
-  active_path = path
   active_file = file
   active_lock = lock
   return file
