@@ -35,6 +35,20 @@ local valid_file = assert(io.open(valid_path, "w"))
 valid_file:write(json.encode({type = "session", id = valid_id}) .. "\n")
 valid_file:write(json.encode({type = "message", role = "user", content = "SAFE_SESSION_HISTORY"}) .. "\n")
 valid_file:close()
+-- Reconsultas do mesmo ID reutilizam o caminho validado sem novo shell.
+local original_popen = io.popen
+local path_processes = 0
+io.popen = function(...)
+  path_processes = path_processes + 1
+  return original_popen(...)
+end
+for _ = 1, 25 do
+  check(common.jsonl_path(valid_id) == valid_path,
+    "caminho validado é reutilizado")
+end
+io.popen = original_popen
+check(path_processes == 0, "consultas repetidas não iniciam subprocessos")
+
 
 check(common.is_valid_session_id(valid_id), "ID gerado TUI:main:<hex> permanece válido")
 check(common.is_valid_session_id("past-session"), "ID legado alfanumérico permanece válido")
