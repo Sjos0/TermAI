@@ -1,8 +1,12 @@
 -- session/manager/parte_1.lua — exporta: init, current, new, reset, delete_current.
 return function(M, N)
+  local file_lock = require("session.store.file_lock")
   local generate, store, state, date_utils, reset_pol, sess_ops, orphan = N.generate, N.store, N.state, N.date_utils, N.reset_pol, N.sess_ops, N.orphan
 
   function M.init(session_config)
+    if not file_lock.available() then
+      return nil, "flock ausente; instale o pacote util-linux com: pkg install util-linux"
+    end
     state._config = session_config or {}
     store.ensure_dir()
     state._index = store.load_index()
