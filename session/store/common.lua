@@ -16,15 +16,12 @@ local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 
--- Resolve the directory and candidate in one shell operation. The candidate
--- must remain the exact canonical child path and must not be a symlink.
+-- Resolve the trusted directory once; still check each session file for symlinks.
 local cached_sessions_dir
 local cached_real_dir
 
 local function resolve_sessions_dir()
-  if cached_sessions_dir == M.SESSIONS_DIR then return cached_real_dir end
-  cached_sessions_dir = M.SESSIONS_DIR
-  cached_real_dir = nil
+  if cached_sessions_dir == M.SESSIONS_DIR and cached_real_dir then return cached_real_dir end
   local directory = shell_quote(M.SESSIONS_DIR)
   local pipe = io.popen("[ ! -L " .. directory .. " ] && realpath -e -- "
     .. directory .. " 2>/dev/null")
@@ -32,6 +29,7 @@ local function resolve_sessions_dir()
   local path = pipe:read("*l")
   local ok, _, code = pipe:close()
   if ok ~= true or code ~= 0 or not path then return nil end
+  cached_sessions_dir = M.SESSIONS_DIR
   cached_real_dir = path
   return path
 end
@@ -46,7 +44,7 @@ local function is_safe_child(path)
 end
 
 function M.prepare_temp_file(path)
-  local check = io.popen("test ! -L " .. string.format("%q", path) .. " && echo ok")
+  local check = io.popen("test ! -L " .. shell_quote(path) .. " && echo ok")
   local safe = check and check:read("*l") == "ok"
   if check then check:close() end
   if not safe then return false end
