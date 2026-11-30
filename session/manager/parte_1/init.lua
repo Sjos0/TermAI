@@ -21,6 +21,9 @@ return function(M, N)
     state._current = state._index.active
     store.write_header(state._current, generate.key())
 
+    local maintenance = state._config.maintenance or {}
+    if maintenance.auto_cleanup then M.cleanup(false) end
+
     local current = sess_ops.find_session(state._current)
     if current then
       local reason
@@ -42,8 +45,6 @@ return function(M, N)
         return {reason = reason, from = old, to = new_id}
       end
     end
-    local maintenance = state._config.maintenance or {}
-    if maintenance.auto_cleanup then M.cleanup(false) end
     return nil
   end
 end
