@@ -13,14 +13,6 @@ function M.executar(flags)
     os.exit(1)
   end
 
-  -- 1b. O armazenamento de sessões exige flock para coordenar processos.
-  local _, flock_exit = run("command -v flock")
-  if flock_exit ~= 0 then
-    step_fail("flock não encontrado")
-    io.write("\n  Instale a dependência com:\n    pkg install util-linux\n\n")
-    os.exit(1)
-  end
-
   -- 2. É um clone git?
   local inside, inside_exit = git("rev-parse --is-inside-work-tree")
   if inside_exit ~= 0 or not (inside or ""):match("true") then

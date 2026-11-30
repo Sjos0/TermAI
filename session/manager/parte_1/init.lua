@@ -1,13 +1,9 @@
 -- init.lua — Inicialização e recuperação da sessão ativa.
 return function(M, N)
-  local file_lock = require("session.store.file_lock")
   local generate, store, state, date_utils, reset_pol, sess_ops, orphan =
     N.generate, N.store, N.state, N.date_utils, N.reset_pol, N.sess_ops, N.orphan
 
   function M.init(session_config)
-    if not file_lock.available() then
-      return nil, "flock ausente; o armazenamento de sessões não pode ser coordenado com segurança"
-    end
     state._config = session_config or {}
     if not store.ensure_dir() then
       return nil, "não foi possível criar ou proteger o diretório de sessões"

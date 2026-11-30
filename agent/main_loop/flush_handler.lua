@@ -35,7 +35,7 @@ local function handle(ctx, input, flush_msgs_start)
       -- Fix #23: recalcula ctx.tokens pós-flush para evitar valor defasado no footer
       local utils_ok, utils = pcall(require, "agent.api.utils")
       if utils_ok and utils.ensure_tokens then utils.ensure_tokens(ctx) end
-      if session.save_flush_index then session.save_flush_index(#ctx.msgs) end
+      if session.save_flush_index then session.save_flush_index(#ctx.msgs, ctx.msgs) end
       -- Emite evento OnMemoryFlush para scripts do usuário em ~/.TermAI/hooks/
       local ok_he, he = pcall(require, "agent.hooks.engine")
       if ok_he then pcall(he.run, "OnMemoryFlush", ctx) end

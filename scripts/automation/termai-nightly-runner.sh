@@ -16,10 +16,71 @@ STATE="$HOME/.local/state/termai"
 STAMP="$(date +%Y%m%dT%H%M%S%z)"
 RUN_DIR="$STATE/jobs/$JOB/$STAMP"
 mkdir -p "$RUN_DIR" "$STATE/locks"
-exec 9>"$STATE/locks/$JOB.lock"
-flock -n 9 || { echo "[$(date -Is)] $JOB já está em execução; saída sem duplicar."; exit 0; }
-exec 8>"$HOME/.local/state/termai-nightly.lock"
-flock -w 7200 8 || { echo "[$(date -Is)] Timeout esperando lock global; nenhum job executado."; exit 75; }
+JOB_LOCK="$STATE/locks/$JOB.lock.d"
+GLOBAL_LOCK="$HOME/.local/state/termai-nightly.lock.d"
+JOB_LOCK_HELD=0
+GLOBAL_LOCK_HELD=0
+
+acquire_directory_lock() {
+  local lockdir="$1" timeout_seconds="$2" waited=0 owner mtime now
+  while ! mkdir "$lockdir" 2>/dev/null; do
+    owner=""
+    if [[ -f "$lockdir/owner.pid" ]]; then
+      read -r owner < "$lockdir/owner.pid" || true
+    fi
+    if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
+      rm -f "$lockdir/owner.pid"
+      rmdir "$lockdir" 2>/dev/null || true
+      continue
+    fi
+    if [[ -z "$owner" ]]; then
+      mtime="$(stat -c %Y "$lockdir" 2>/dev/null || stat -f %m "$lockdir" 2>/dev/null || echo 0)"
+      now="$(date +%s)"
+      if [[ "$mtime" =~ ^[0-9]+$ ]] && (( now - mtime > 10 )); then
+        rmdir "$lockdir" 2>/dev/null || true
+        continue
+      fi
+    fi
+    if (( waited >= timeout_seconds )); then return 1; fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  printf '%s\n' "$$" > "$lockdir/owner.pid"
+  return 0
+}
+
+release_one_lock() {
+  local lockdir="$1" held="$2" owner=""
+  if [[ "$held" == "1" && -f "$lockdir/owner.pid" ]]; then
+    read -r owner < "$lockdir/owner.pid" || true
+    if [[ "$owner" == "$$" ]]; then
+      rm -f "$lockdir/owner.pid"
+      rmdir "$lockdir" 2>/dev/null || true
+    fi
+  fi
+}
+
+release_locks() {
+  release_one_lock "$GLOBAL_LOCK" "$GLOBAL_LOCK_HELD"
+  release_one_lock "$JOB_LOCK" "$JOB_LOCK_HELD"
+  GLOBAL_LOCK_HELD=0
+  JOB_LOCK_HELD=0
+}
+
+if acquire_directory_lock "$JOB_LOCK" 0; then
+  JOB_LOCK_HELD=1
+else
+  echo "[$(date -Is)] $JOB já está em execução; saída sem duplicar."
+  exit 0
+fi
+trap release_locks EXIT
+
+if acquire_directory_lock "$GLOBAL_LOCK" 7200; then
+  GLOBAL_LOCK_HELD=1
+else
+  echo "[$(date -Is)] Timeout esperando lock global; nenhum job executado."
+  exit 75
+fi
 LOG="$RUN_DIR/run.log"
 exec > >(tee -a "$LOG") 2>&1
 STARTED="$(date -Is)"
@@ -60,6 +121,7 @@ finish() {
     echo "github_issues_after=$RUN_DIR/after-issues.json"
   } > "$RUN_DIR/summary.md"
   echo "[$(date -Is)] $JOB finalizado com exit_code=$rc; evidências em $RUN_DIR"
+  release_locks
   exit "$rc"
 }
 trap finish EXIT

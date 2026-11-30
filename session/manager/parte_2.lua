@@ -41,6 +41,8 @@ return function(M, N)
 
   M.get_flush_index  = flush.get_flush_index
 
+  M.get_flush_anchor = flush.get_flush_anchor
+
   M.save_flush_index = flush.save_flush_index
 
 
@@ -65,7 +67,7 @@ return function(M, N)
         entry.updated_at = now
       end
     end)
-    if not updated then return false end
+    if not updated then return true end
     if s and current then
       for key, value in pairs(current) do s[key] = value end
     end

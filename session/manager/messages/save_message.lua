@@ -38,7 +38,11 @@ return function(role, content, tokens, skip_counters, reasoning, tool_calls,
       session.updated_at = now
       session.last_activity = now
     end)
-    if not updated then return false end
+    if not updated then
+      io.write("\27[38;5;220m[WARN] Mensagem persistida no journal, mas os metadados da sessão não foram atualizados.\27[0m\n")
+      io.flush()
+      return true, entry.id
+    end
     local local_session = session_ops.find_session(state._current)
     if local_session and current then
       for key, value in pairs(current) do local_session[key] = value end

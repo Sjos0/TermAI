@@ -7,7 +7,7 @@ echo "🦇 Instalando TermAI..."
 
 # 1. Dependências — pkg já ignora sozinho o que já está instalado, não precisa checar antes.
 #    NOTA: o pacote Lua no Termux é "lua54" (fornece o binário lua5.4), não "lua5.4".
-pkg install -y lua54 git curl util-linux
+pkg install -y lua54 git curl
 
 # 1b. Garante o diretório de dados do TermAI (hoje ninguém cria).
 mkdir -p "$HOME/.TermAI"

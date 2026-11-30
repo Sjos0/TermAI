@@ -7,6 +7,13 @@ local session = require("session")
 local M = {}
 
 function M.compute(ctx)
+  local anchor = session.get_flush_anchor and session.get_flush_anchor() or nil
+  if anchor then
+    for index, message in ipairs(ctx.msgs or {}) do
+      if message._session_entry_id == anchor then return index + 1 end
+    end
+    return 2
+  end
   local saved_idx = session.get_flush_index and session.get_flush_index() or nil
   if saved_idx then
     return saved_idx + 1
