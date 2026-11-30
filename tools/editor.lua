@@ -44,7 +44,7 @@ function editor.register_tools(tools_mod, helpers)
         if type(edits_in) ~= "table" then
           return fail("campo 'edits' deve ser uma lista")
         end
-        if #edits_in == 0 then return fail("campo 'edits' não pode ser vazio") end
+        if not require("tools.editor.array_validation").is_dense(edits_in) then return fail("campo 'edits' deve ser uma lista contínua, sem lacunas") end
         local path_exp = expand(path_raw)
         local edits = {}
         for i, e in ipairs(edits_in) do
