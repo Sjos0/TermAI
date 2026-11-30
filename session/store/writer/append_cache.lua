@@ -2,11 +2,14 @@
 -- O descritor aberto não segue symlinks se o nome do arquivo for substituído.
 local json = require("json")
 local common = require("session.store.common")
+local file_lock = require("session.store.file_lock")
 local M = {}
 
 local active_id
 local active_dir
 local active_file
+local active_lock
+local active_path
 
 local function close_active()
   if active_file then
@@ -15,7 +18,8 @@ local function close_active()
       active_file:close()
     end)
   end
-  active_id, active_dir, active_file = nil, nil, nil
+  if active_lock then active_lock:release() end
+  active_id, active_dir, active_file, active_lock, active_path = nil, nil, nil, nil, nil
 end
 
 function M.close(session_id)
@@ -27,11 +31,22 @@ end
 local function open_session(session_id)
   local path = common.jsonl_path(session_id)
   if not path then return nil end
+  local lock = file_lock.acquire_shared(path)
+  if not lock then return nil end
+  if common.jsonl_path(session_id) ~= path then
+    lock:release()
+    return nil
+  end
   local file = io.open(path, "a")
-  if not file then return nil end
+  if not file then
+    lock:release()
+    return nil
+  end
   active_id = session_id
   active_dir = common.SESSIONS_DIR
+  active_path = path
   active_file = file
+  active_lock = lock
   return file
 end
 
