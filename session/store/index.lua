@@ -37,7 +37,11 @@ end
 
 -- ── Index (sessions.json) Atômico com Rename POSIX ──────────────────────────
 function M.load_index()
-  M.ensure_dir()
+  -- Se SESSIONS_DIR for symlink ou não puder ser criado com segurança,
+  -- não continuamos (evita ler/migrar índice fora do diretório autorizado).
+  if not M.ensure_dir() then
+    return { active = nil, sessions = {} }
+  end
   migrate_store()
   local f = io.open(SESSIONS_FILE, "r")
   if not f then return { active = nil, sessions = {} } end
@@ -53,6 +57,12 @@ end
 function M.save_index(data)
   if not M.ensure_dir() then return false end
   local tmp_file = SESSIONS_FILE .. ".tmp"
+  -- Mesma proteção do writer: recusar symlink pré-plantado no .tmp
+  local check = io.popen("test ! -L " .. string.format("%q", tmp_file) .. " && echo ok")
+  local check_out = check and check:read("*l") or nil
+  if check then check:close() end
+  if check_out ~= "ok" then return false end
+  os.remove(tmp_file)
   local f = io.open(tmp_file, "w")
   if not f then return false end
   f:write(json.encode(data))

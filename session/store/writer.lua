@@ -98,6 +98,14 @@ function M.rewrite_compacted_session(session_id, key, summary, tokens_before, re
   local target_path = common.jsonl_path(session_id)
   if not target_path then return false end
   local tmp_file = target_path .. ".tmp"
+  -- Recusar se alguém plantou um symlink no caminho temporário (Issue #383 / review).
+  -- test -L retorna 0 quando é symlink; nesse caso abortamos antes de abrir.
+  local check = io.popen("test ! -L " .. string.format("%q", tmp_file) .. " && echo ok")
+  local check_out = check and check:read("*l") or nil
+  if check then check:close() end
+  if check_out ~= "ok" then return false end
+  -- Limpa resíduo regular anterior (não segue symlink porque já rejeitamos acima).
+  os.remove(tmp_file)
   local f = io.open(tmp_file, "w")
   if not f then return false end
   -- 1. Cabeçalho da sessão
