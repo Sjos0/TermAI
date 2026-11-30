@@ -96,11 +96,16 @@ return function(M, N)
     for i = 1, safe_start do persisted_source[#persisted_source + 1] = ctx.msgs[i] end
     for i = safe_end, #ctx.msgs do persisted_source[#persisted_source + 1] = ctx.msgs[i] end
 
-    ctx.msgs = sanitize_roles(new_msgs)
-    ctx.tokens = api.estimate_tokens(ctx.msgs)
-
+    local compacted_msgs = sanitize_roles(new_msgs)
+    local compacted_tokens = api.estimate_tokens(compacted_msgs)
     local persisted_msgs = sanitize_roles(persisted_source)
-    session.save_compaction(processed_summary, tokens_before, persisted_msgs, details)
+    if not session.save_compaction(processed_summary, tokens_before, persisted_msgs, details) then
+      return false, "store_busy"
+    end
+
+    -- Só troca o contexto em memória depois que o transcript foi salvo.
+    ctx.msgs = compacted_msgs
+    ctx.tokens = compacted_tokens
     session.save_session_tokens(ctx.tokens, true)
     mf.marcar_flush(ctx.tokens)
 
