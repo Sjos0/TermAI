@@ -71,7 +71,7 @@ end
 function M.delete_file(session_id)
   local path = common.jsonl_path(session_id)
   if not path then return false end
-  os.remove(path)
+  return os.remove(path)
 end
 
 function M.list_transcript_files()

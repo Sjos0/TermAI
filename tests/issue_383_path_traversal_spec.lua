@@ -60,6 +60,71 @@ for _, id in ipairs(invalid_ids) do
     "escrita também rejeita ID: " .. tostring(id))
 end
 
+-- Um nome de sessão válido não pode transformar um symlink em acesso externo.
+local symlink_id = "TUI:main:symlink"
+local symlink_path = assert(common.jsonl_path(symlink_id))
+local linked = os.execute("ln -s '" .. outside_path .. "' '" .. symlink_path .. "'")
+check(linked == true, "fixture de symlink externo criado")
+check(common.jsonl_path(symlink_id) == nil,
+  "helper rejeita symlink mesmo com session_id válido")
+check(#reader.read_entries(symlink_id) == 0,
+  "reader não segue symlink externo")
+check(#reader.read_active_entries(symlink_id) == 0,
+  "reader ativo não segue symlink externo")
+check(writer.append_entry(symlink_id, {type = "message", content = "ATTACK"}) == false,
+  "append retorna falha controlada para symlink externo")
+check(writer.write_header(symlink_id, "key") == false,
+  "write_header rejeita symlink externo")
+check(writer.rewrite_compacted_session(symlink_id, "key", "summary", 1,
+  {{role = "system"}, {role = "user", content = "ATTACK"}}) == false,
+  "rewrite rejeita symlink externo")
+check(writer.delete_file(symlink_id) == false,
+  "delete_file não remove destino externo via symlink")
+os.remove(symlink_path)
+
+-- Symlinks internos também são rejeitados: cada sessão deve ser arquivo próprio.
+local internal_link_id = "TUI:main:internal-link"
+local internal_link_path = assert(common.jsonl_path(internal_link_id))
+local internal_linked = os.execute("ln -s '" .. valid_path .. "' '" .. internal_link_path .. "'")
+check(internal_linked == true, "fixture de symlink interno criado")
+check(common.jsonl_path(internal_link_id) == nil,
+  "helper rejeita symlink mesmo quando o alvo está dentro do diretório")
+check(#reader.read_entries(internal_link_id) == 0,
+  "reader não segue symlink interno")
+check(writer.append_entry(internal_link_id, {type = "message"}) == false,
+  "writer não grava por symlink interno")
+os.remove(internal_link_path)
+
+-- Links simbólicos quebrados também não podem ser tratados como arquivo novo.
+local dangling_id = "TUI:main:dangling"
+local dangling_path = assert(common.jsonl_path(dangling_id))
+local dangling_linked = os.execute("ln -s '" .. outside_path .. ".missing' '" .. dangling_path .. "'")
+check(dangling_linked == true, "fixture de symlink quebrado criado")
+check(common.jsonl_path(dangling_id) == nil,
+  "helper rejeita symlink quebrado")
+check(writer.append_entry(dangling_id, {type = "message"}) == false,
+  "writer não substitui nem segue symlink quebrado")
+os.remove(dangling_path)
+
+-- O diretório de sessões não deve permitir que outros usuários plantem links.
+local index = require("session.store.index")
+check(index.ensure_dir(), "ensure_dir mantém o diretório de sessões disponível")
+local mode_pipe = io.popen("stat -c '%a' '" .. sessions_dir .. "'")
+local directory_mode = mode_pipe and mode_pipe:read("*l") or nil
+if mode_pipe then mode_pipe:close() end
+check(directory_mode == "700", "diretório de sessões fica restrito ao usuário")
+
+-- Também rejeita um SESSIONS_DIR que seja ele próprio um symlink.
+local original_sessions_dir = common.SESSIONS_DIR
+local root_link = sessions_dir .. "-link"
+local root_linked = os.execute("ln -s '" .. sessions_dir .. "' '" .. root_link .. "'")
+check(root_linked == true, "fixture de diretório symlink criado")
+common.SESSIONS_DIR = root_link
+check(common.jsonl_path(valid_id) == nil, "helper rejeita SESSIONS_DIR simbólico")
+check(index.ensure_dir() == false, "ensure_dir não altera diretório apontado por symlink")
+common.SESSIONS_DIR = original_sessions_dir
+os.remove(root_link)
+
 local safe_entries = reader.read_entries(valid_id)
 check(#safe_entries == 2 and safe_entries[2].content == "SAFE_SESSION_HISTORY",
   "leitura de sessão válida continua funcionando")

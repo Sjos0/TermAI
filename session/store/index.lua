@@ -7,9 +7,16 @@ local M = {}
 local SESSIONS_FILE = common.SESSIONS_DIR .. "/sessions.json"
 local LEGACY_INDEX  = common.SESSIONS_DIR .. "/index.json"
 
+local function shell_quote(value)
+  return "'" .. value:gsub("'", "'\\''") .. "'"
+end
+
 function M.ensure_dir()
-  local ok, _, code = os.execute('mkdir -p "' .. common.SESSIONS_DIR .. '"')
-  if not ok then
+  local dir = shell_quote(common.SESSIONS_DIR)
+  local ok, _, code = os.execute(
+    "mkdir -p " .. dir .. " && [ ! -L " .. dir .. " ] && chmod 700 " .. dir
+  )
+  if not ok or code ~= 0 then
     io.write("\27[38;5;203m⚠️  [Medula] Falha crítica ao criar diretório de dados: " .. tostring(common.SESSIONS_DIR) .. "\27[0m\n")
     io.flush()
     return false
