@@ -181,6 +181,17 @@ check(rejected_index.active == nil and #rejected_index.sessions == 0,
 common.SESSIONS_DIR = original_sessions_dir
 os.remove(root_link)
 
+-- Mesmo com o diretório já canonicalizado, substituir a pasta por symlink deve falhar.
+local moved_sessions_dir = sessions_dir .. "-moved"
+local moved_ok = os.rename(sessions_dir, moved_sessions_dir)
+check(moved_ok == true, "diretório de sessões pode ser movido para fixture")
+local replaced_root = os.execute("ln -s '" .. external_index_dir .. "' '" .. sessions_dir .. "'")
+check(replaced_root == true, "symlink substituto do diretório original criado")
+check(common.jsonl_path(valid_id) == nil,
+  "cache do diretório não permite substituição posterior por symlink")
+os.remove(sessions_dir)
+os.rename(moved_sessions_dir, sessions_dir)
+
 local safe_entries = reader.read_entries(valid_id)
 check(#safe_entries == 2 and safe_entries[2].content == "SAFE_SESSION_HISTORY",
   "leitura de sessão válida continua funcionando")
