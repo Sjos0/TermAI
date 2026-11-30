@@ -8,6 +8,7 @@ local api           = require("agent.api")
 local prompt_module = require("prompt")
 local tools         = require("tools")
 local session       = require("session")
+local session_startup = require("agent.context.session_startup")
 local mf            = require("memoryflush")
 
 local M = {}
@@ -88,14 +89,7 @@ function M.build(opts)
   if req.retry_max    then api.RETRY_MAX    = req.retry_max    end
 
   local session_cfg = cfg.agents.defaults.session or {}
-  local reset_info, session_error = session.init(session_cfg)
-  if session_error then
-    local message = "[FAIL] Armazenamento de sessões indisponível: " .. session_error
-    if opts.is_subagent then error(message, 0) end
-    io.write(message .. "\n")
-    io.flush()
-    os.exit(1)
-  end
+  local reset_info = session_startup.init(session, session_cfg, opts.is_subagent)
 
   local compaction = cfg.agents.defaults.compaction or {}
 
