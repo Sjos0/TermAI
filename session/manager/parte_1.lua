@@ -70,7 +70,7 @@ return function(M, N)
 
 
   function M.reset()
-    store.delete_file(state._current)
+    if not store.delete_file(state._current) then return false end
     local s = sess_ops.find_session(state._current)
     if s then
       s.msg_count        = 0
@@ -88,7 +88,9 @@ return function(M, N)
   -- migrando automaticamente para a sessão mais recente restante.
   -- Se não houver nenhuma, cria uma nova sessão limpa.
   function M.delete_current()
-    store.delete_file(state._current)
+    if not store.delete_file(state._current) then
+      return nil, "outra instância está usando o histórico; tente novamente depois"
+    end
     local sessions = state._index.sessions
     local removed_idx = nil
     for i, s in ipairs(sessions) do
