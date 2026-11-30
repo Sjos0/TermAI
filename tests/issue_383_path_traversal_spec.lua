@@ -171,7 +171,11 @@ check(root_linked == true, "fixture de diretório symlink criado")
 common.SESSIONS_DIR = root_link
 check(common.jsonl_path(valid_id) == nil, "helper rejeita SESSIONS_DIR simbólico")
 check(index.ensure_dir() == false, "ensure_dir não altera diretório apontado por symlink")
-local rejected_index = index.load_index()
+local original_index_module = package.loaded["session.store.index"]
+package.loaded["session.store.index"] = nil
+local linked_index = require("session.store.index")
+local rejected_index = linked_index.load_index()
+package.loaded["session.store.index"] = original_index_module
 check(rejected_index.active == nil and #rejected_index.sessions == 0,
   "load_index não lê índice fora de SESSIONS_DIR")
 common.SESSIONS_DIR = original_sessions_dir
