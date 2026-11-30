@@ -1,12 +1,14 @@
 package.path = "./?.lua;./?/init.lua;./lib/?.lua;" .. package.path
 
 local pass, fail = 0, 0
+local failed_labels = {}
 local function check(ok, label)
   if ok then
     pass = pass + 1
     print("OK:   " .. label)
   else
     fail = fail + 1
+    failed_labels[#failed_labels + 1] = label
     print("FAIL: " .. label)
   end
 end
@@ -303,4 +305,5 @@ os.remove(outside_path)
 tmp.cleanup()
 
 print(string.format("\nISSUE #383: %d/%d checks passed", pass, pass + fail))
+if fail > 0 then print("FAILED CHECKS: " .. table.concat(failed_labels, " | ")) end
 os.exit(fail == 0 and 0 or 1)
