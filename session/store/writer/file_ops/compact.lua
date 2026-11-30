@@ -1,6 +1,5 @@
 -- compact.lua — Reescreve transcript sob lock exclusivo entre processos.
 local json = require("json")
-local common = require("session.store.common")
 local with_exclusive = require("session.store.writer.file_ops.with_exclusive")
 local write_atomic = require("session.store.writer.file_ops.write_atomic")
 
