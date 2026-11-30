@@ -3,6 +3,13 @@
 local M = {}
 local available
 
+local owner_pid = tonumber(os.getenv("PPID"))
+if not owner_pid then
+  local owner = io.popen("echo $PPID", "r")
+  owner_pid = owner and tonumber(owner:read("*l")) or nil
+  if owner then owner:close() end
+end
+
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
@@ -22,9 +29,11 @@ end
 local function acquire(path, mode, wait_seconds)
   if type(path) ~= "string" or path == "" or not M.available() then return nil end
   local flag = mode == "shared" and "-s" or "-x"
+  if not owner_pid then return nil end
   local command = "flock " .. flag .. " -w " .. tostring(wait_seconds)
     .. " " .. shell_quote(path)
-    .. " sh -c 'echo $$; exec sleep 2147483647' 2>/dev/null"
+    .. " sh -c 'echo $; while kill -0 " .. tostring(owner_pid)
+    .. " 2>/dev/null; do sleep 1; done' 2>/dev/null"
   local pipe = io.popen(command, "r")
   if not pipe then return nil end
   local pid = pipe:read("*l")
