@@ -36,7 +36,8 @@ end
 
 local function is_safe_child(path)
   local quoted = shell_quote(path)
-  local pipe = io.popen("[ -d " .. shell_quote(cached_real_dir)
+  local pipe = io.popen("[ ! -L " .. shell_quote(cached_real_dir)
+    .. " ] && [ -d " .. shell_quote(cached_real_dir)
     .. " ] && [ ! -L " .. quoted .. " ] && echo ok")
   local result = pipe and pipe:read("*l") or nil
   if pipe then pipe:close() end
