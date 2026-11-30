@@ -6,7 +6,7 @@ local generate = require("session.generate")
 local store = require("session.store")
 
 return function(role, content, tokens, skip_counters, reasoning, tool_calls,
-    tool_call_id, pasted_texts, incomplete)
+    tool_call_id, pasted_texts, incomplete, message_ref)
   local entry = {
     id = generate.entry_id(),
     role = role,
@@ -29,15 +29,20 @@ return function(role, content, tokens, skip_counters, reasoning, tool_calls,
   end
   local saved = store.append_message(state._current, entry)
   if not saved then return false end
+  if message_ref then message_ref._session_entry_id = entry.id end
   if not skip_counters then
-    local session = session_ops.find_session(state._current)
-    if session then
+    local now = date_utils.now_iso()
+    local updated, current = store.update_session(state._current, function(session)
       session.msg_count = (session.msg_count or 0) + 1
       if tokens and tokens > 0 then session.total_tokens = tokens end
-      session.updated_at = date_utils.now_iso()
-      session.last_activity = date_utils.now_iso()
+      session.updated_at = now
+      session.last_activity = now
+    end)
+    if not updated then return false end
+    local local_session = session_ops.find_session(state._current)
+    if local_session and current then
+      for key, value in pairs(current) do local_session[key] = value end
     end
-    store.save_index(state._index)
   end
-  return true
+  return true, entry.id
 end

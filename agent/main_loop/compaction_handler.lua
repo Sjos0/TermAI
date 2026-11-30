@@ -51,6 +51,11 @@ local function handle(ctx, flush_msgs_start)
       .. "A compactação foi cancelada sem alterar o histórico. Feche a outra instância "
       .. "e tente novamente.\27[0m\n\n")
     io.flush()
+  elseif resultado == "store_changed" then
+    io.write("\n\27[38;5;220m[WARN] O histórico recebeu novas mensagens durante a compactação. "
+      .. "O contexto foi atualizado e a substituição obsoleta foi cancelada. "
+      .. "A compactação poderá ser tentada novamente.\27[0m\n\n")
+    io.flush()
   elseif resultado == "thrashing" then
     io.write("\n\27[38;5;203m[FAIL] Compactação pausada: mesmo após tentativas consecutivas + poda"
       .. " mecânica, o contexto continua acima do limite (provável mensagem única muito grande"

@@ -14,6 +14,9 @@ local writer = require("session.store.writer")
 M.ensure_dir                = index.ensure_dir
 M.load_index                = index.load_index
 M.save_index                = index.save_index
+M.update_session            = index.update_session
+M.set_active                = index.set_active
+M.remove_session            = index.remove_session
 
 M.read_entries              = reader.read_entries
 M.read_active_entries       = reader.read_active_entries

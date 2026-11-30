@@ -40,9 +40,11 @@ function M.list_transcript_files()
   return files
 end
 
-function M.rewrite_compacted_session(session_id, key, summary, tokens_before, recent_msgs, details)
+function M.rewrite_compacted_session(session_id, key, summary, tokens_before, recent_msgs,
+    details, snapshot_ids, expected_compaction_id, compaction_id)
   return file_ops.rewrite_compacted_session(
-    session_id, key, summary, tokens_before, recent_msgs, details)
+    session_id, key, summary, tokens_before, recent_msgs, details,
+    snapshot_ids, expected_compaction_id, compaction_id)
 end
 
 return M

@@ -23,7 +23,7 @@ local function make_content(e)
 end
 
 local function build_msg(e)
-  local msg = { role = e.role, content = make_content(e) }
+  local msg = { role = e.role, content = make_content(e), _session_entry_id = e.id }
   if e.role == "assistant" and e.reasoning and e.reasoning ~= "" then
     msg._reasoning = e.reasoning
   end
@@ -53,6 +53,7 @@ end
 
 local function load_history()
   -- Otimização crítica: lê apenas as entradas de histórico ativas
+  state._compaction_id = nil
   local entries = store.read_active_entries(state._current)
   if #entries == 0 then
     local r = {}
@@ -70,6 +71,12 @@ local function load_history()
 
   local is_new = (entries[1].type == "session")
   local result = {}
+  for i = #entries, 1, -1 do
+    if entries[i].type == "compaction" then
+      state._compaction_id = entries[i].id
+      break
+    end
+  end
 
   if is_new then
     local last_comp = nil

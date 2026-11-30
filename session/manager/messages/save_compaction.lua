@@ -5,30 +5,40 @@ local session_ops = require("session.manager.session_ops")
 local generate = require("session.generate")
 local store = require("session.store")
 
-return function(summary, tokens_before, recent_msgs, details)
+return function(summary, tokens_before, recent_msgs, details, snapshot_msgs)
   local session = session_ops.find_session(state._current)
   local key = session and session.key or "default"
-  if recent_msgs and #recent_msgs > 0 then
-    if not store.rewrite_compacted_session(
-      state._current, key, summary, tokens_before, recent_msgs, details) then
-      return false
+  local snapshot_ids
+  if type(snapshot_msgs) == "table" then
+    snapshot_ids = {}
+    for _, msg in ipairs(snapshot_msgs) do
+      if msg._session_entry_id then snapshot_ids[msg._session_entry_id] = true end
     end
-  else
-    local entry = {
-      type = "compaction",
-      id = generate.entry_id(),
-      summary = summary or "Contexto anterior compactado.",
-      tokens_before = tokens_before or 0,
-      timestamp = date_utils.now_iso(),
-    }
-    if details then entry.details = details end
-    if not store.append_entry(state._current, entry) then return false end
   end
+
+  local compaction_id = generate.entry_id()
+  local saved, save_error = store.rewrite_compacted_session(
+    state._current, key, summary, tokens_before, recent_msgs or {}, details,
+    snapshot_ids, state._compaction_id, compaction_id)
+  if not saved then return false, save_error end
+  state._compaction_id = compaction_id
+
+  local now = date_utils.now_iso()
+  local updated, current = store.update_session(state._current, function(entry)
+    entry.compaction_count = (entry.compaction_count or 0) + 1
+    entry.updated_at = now
+    entry.last_activity = now
+  end)
   if session then
-    session.compaction_count = (session.compaction_count or 0) + 1
-    session.updated_at = date_utils.now_iso()
-    session.last_activity = date_utils.now_iso()
+    if updated and current then
+      for field, value in pairs(current) do session[field] = value end
+    else
+      session.compaction_count = (session.compaction_count or 0) + 1
+      session.updated_at = now
+      session.last_activity = now
+      io.write("\27[38;5;220m[WARN] Compactação salva, mas a atualização dos metadados do índice falhou.\27[0m\n")
+      io.flush()
+    end
   end
-  store.save_index(state._index)
   return true
 end

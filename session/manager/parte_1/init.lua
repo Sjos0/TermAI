@@ -6,17 +6,25 @@ return function(M, N)
 
   function M.init(session_config)
     if not file_lock.available() then
-      return nil, "flock ausente; instale o pacote util-linux com: pkg install util-linux"
+      return nil, "flock ausente; o armazenamento de sessões não pode ser coordenado com segurança"
     end
     state._config = session_config or {}
-    store.ensure_dir()
-    state._index = store.load_index()
+    if not store.ensure_dir() then
+      return nil, "não foi possível criar ou proteger o diretório de sessões"
+    end
+    local loaded_index, index_error = store.load_index()
+    if not loaded_index then
+      return nil, index_error or "não foi possível carregar o índice de sessões"
+    end
+    state._index = loaded_index
     orphan.scan()
 
     if not state._index.active or not sess_ops.find_session(state._index.active) then
       local id = sess_ops.create_session_entry()
       state._index.active = id
-      store.save_index(state._index)
+      if not store.save_index(state._index) or not store.set_active(id) then
+        return nil, "não foi possível persistir a nova sessão no índice"
+      end
     end
     state._current = state._index.active
     store.write_header(state._current, generate.key())
@@ -40,7 +48,9 @@ return function(M, N)
           next_session.last_reset = reason .. ":" .. date_utils.now_iso()
         end
         state._index.active, state._current = new_id, new_id
-        store.save_index(state._index)
+        if not store.save_index(state._index) or not store.set_active(new_id) then
+          return nil, "não foi possível persistir a troca de sessão no índice"
+        end
         store.write_header(state._current, generate.key())
         return {reason = reason, from = old, to = new_id}
       end

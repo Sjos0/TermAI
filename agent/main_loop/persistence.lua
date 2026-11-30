@@ -36,7 +36,7 @@ local function save_exchange(ctx, msgs_before, reasoning, original_input, fresh,
       local p_texts  = (is_first and m.role == "user") and pasted_texts or nil
       local incomplete = is_last and m.role == "assistant" and stream_complete == false
       if not session.save_message(
-        m.role, content, tok, skip, r, m.tool_calls, m.tool_call_id, p_texts, incomplete) then
+        m.role, content, tok, skip, r, m.tool_calls, m.tool_call_id, p_texts, incomplete, m) then
         io.write("\n\27[38;5;220m[WARN] Não foi possível salvar o histórico porque outra instância "
           .. "está usando o arquivo. Mantenha o TermAI aberto e tente novamente após fechar a outra instância.\27[0m\n")
         io.flush()

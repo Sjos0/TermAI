@@ -84,28 +84,37 @@ return function(M, N)
 
     local attention_xml, details = filetracking.accumulate(prev_details, ctx.session_files)
 
-    local new_msgs = {}
-    for i = 1, safe_start do new_msgs[#new_msgs + 1] = ctx.msgs[i] end
-    new_msgs[#new_msgs + 1] = {
-      role    = "user",
-      content = "[ESTADO DO SISTEMA CONDENSADO]\n\n" .. processed_summary .. attention_xml
-    }
-    for i = safe_end, #ctx.msgs do new_msgs[#new_msgs + 1] = ctx.msgs[i] end
-
     local persisted_source = {}
     for i = 1, safe_start do persisted_source[#persisted_source + 1] = ctx.msgs[i] end
     for i = safe_end, #ctx.msgs do persisted_source[#persisted_source + 1] = ctx.msgs[i] end
 
-    local compacted_msgs = sanitize_roles(new_msgs)
-    local compacted_tokens = api.estimate_tokens(compacted_msgs)
     local persisted_msgs = sanitize_roles(persisted_source)
-    if not session.save_compaction(processed_summary, tokens_before, persisted_msgs, details) then
+    local saved, save_error = session.save_compaction(
+      (processed_summary or "") .. (attention_xml or ""),
+      tokens_before, persisted_msgs, details, ctx.msgs)
+    if not saved then
+      if save_error == "store_changed" then
+        -- Outra instância persistiu mensagens após o snapshot deste resumo.
+        -- Recarrega a versão atual antes de continuar, sem substituir o arquivo.
+        local system_message = ctx.msgs[1]
+        local reloaded = session.load_history()
+        local refreshed = {system_message}
+        for i = 1, #reloaded do refreshed[#refreshed + 1] = reloaded[i] end
+        ctx.msgs = refreshed
+        ctx.tokens = api.estimate_tokens(ctx.msgs)
+        return false, "store_changed"
+      end
       return false, "store_busy"
     end
 
-    -- Só troca o contexto em memória depois que o transcript foi salvo.
-    ctx.msgs = compacted_msgs
-    ctx.tokens = compacted_tokens
+    -- Recarrega o snapshot persistido para que os IDs de revisão correspondam
+    -- exatamente ao transcript recém-gravado.
+    local system_message = ctx.msgs[1]
+    local reloaded = session.load_history()
+    local refreshed = {system_message}
+    for i = 1, #reloaded do refreshed[#refreshed + 1] = reloaded[i] end
+    ctx.msgs = refreshed
+    ctx.tokens = api.estimate_tokens(ctx.msgs)
     session.save_session_tokens(ctx.tokens, true)
     mf.marcar_flush(ctx.tokens)
 

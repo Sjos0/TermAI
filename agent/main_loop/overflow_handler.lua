@@ -35,6 +35,10 @@ local function handle(ctx, stamped_input, msgs_before, flush_msgs_start)
         .. "A compactação foi cancelada sem alterar o histórico. Feche a outra instância "
         .. "e tente novamente.\27[0m\n")
       io.flush()
+    elseif motivo == "store_changed" then
+      io.write("\27[38;5;220m   [WARN] O histórico foi atualizado por outra instância; "
+        .. "o contexto foi recarregado e a compactação obsoleta foi cancelada.\27[0m\n")
+      io.flush()
     elseif motivo == "api_error" or motivo == "thrashing" then
       io.write("\27[38;5;203m   [FAIL] Compactação de emergência falhou."
         .. " O histórico foi preservado.\27[0m\n")

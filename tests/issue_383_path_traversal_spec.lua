@@ -250,8 +250,8 @@ package.loaded["session.store.index"] = nil
 local linked_index = require("session.store.index")
 local rejected_index = linked_index.load_index()
 package.loaded["session.store.index"] = original_index_module
-check(rejected_index.active == nil and #rejected_index.sessions == 0,
-  "load_index não lê índice fora de SESSIONS_DIR")
+check(rejected_index == nil,
+  "load_index falha explicitamente ao detectar SESSIONS_DIR simbólico")
 common.SESSIONS_DIR = original_sessions_dir
 os.remove(root_link)
 

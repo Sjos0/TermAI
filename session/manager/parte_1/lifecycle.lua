@@ -10,22 +10,26 @@ return function(M, N)
   function M.new()
     local id = sess_ops.create_session_entry()
     state._index.active, state._current = id, id
-    store.save_index(state._index)
+    if not store.save_index(state._index) or not store.set_active(id) then return nil end
     store.write_header(id, generate.key())
     return id
   end
 
   function M.reset()
     if not store.delete_file(state._current) then return false end
-    local current = sess_ops.find_session(state._current)
-    if current then
-      current.msg_count = 0
-      current.total_tokens = 0
-      current.compaction_count = 0
-      current.updated_at = date_utils.now_iso()
-      current.last_activity = date_utils.now_iso()
+    local now = date_utils.now_iso()
+    local updated, current = store.update_session(state._current, function(entry)
+      entry.msg_count = 0
+      entry.total_tokens = 0
+      entry.compaction_count = 0
+      entry.updated_at = now
+      entry.last_activity = now
+    end)
+    if not updated then return false end
+    local local_session = sess_ops.find_session(state._current)
+    if local_session and current then
+      for key, value in pairs(current) do local_session[key] = value end
     end
-    store.save_index(state._index)
     store.write_header(state._current, generate.key())
     return true
   end
@@ -34,9 +38,13 @@ return function(M, N)
     if not store.delete_file(state._current) then
       return nil, "outra instância está usando o histórico; tente novamente depois"
     end
+    local deleted_id = state._current
+    if not store.remove_session(deleted_id) then
+      return nil, "não foi possível atualizar o índice após excluir a sessão"
+    end
     local sessions = state._index.sessions
     for i, session in ipairs(sessions) do
-      if session.id == state._current then
+      if session.id == deleted_id then
         table.remove(sessions, i)
         break
       end
@@ -57,7 +65,9 @@ return function(M, N)
     end
 
     state._index.active, state._current = next_session_id, next_session_id
-    store.save_index(state._index)
+    if not store.save_index(state._index) or not store.set_active(next_session_id) then
+      return nil, "não foi possível ativar a próxima sessão no índice"
+    end
     store.write_header(next_session_id, generate.key())
     return next_session_id
   end

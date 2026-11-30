@@ -55,8 +55,8 @@ function M.acquire_shared(path)
   return acquire(path, "shared", 2)
 end
 
-function M.acquire_exclusive(path)
-  return acquire(path, "exclusive", 1)
+function M.acquire_exclusive(path, wait_seconds)
+  return acquire(path, "exclusive", wait_seconds or 1)
 end
 
 return M

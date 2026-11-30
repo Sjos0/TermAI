@@ -12,8 +12,12 @@ end
 local function save_flush_index(idx)
   local s = session_ops.find_session(state._current)
   if s then
-    s.last_flush_index = idx
-    store.save_index(state._index)
+    local ok, updated = store.update_session(state._current, function(entry)
+      entry.last_flush_index = idx
+    end)
+    if ok and updated then
+      for key, value in pairs(updated) do s[key] = value end
+    end
   end
 end
 

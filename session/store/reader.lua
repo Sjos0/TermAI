@@ -82,6 +82,9 @@ function M.read_active_entries(session_id)
   for _, idx in ipairs(lines_to_decode) do
     local ok, e = pcall(json.decode, raw_lines[idx])
     if ok and type(e) == "table" then
+      if e.type == "message" and not e.id then
+        e.id = "legacy:" .. tostring(session_id) .. ":" .. tostring(idx)
+      end
       entries[#entries + 1] = e
     else
       corrupt_count = corrupt_count + 1

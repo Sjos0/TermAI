@@ -13,7 +13,8 @@ return function(session_id, operation)
     lock:release()
     return false
   end
-  local ok, result = pcall(operation, path)
+  local ok, result, detail = pcall(operation, path)
   lock:release()
-  return ok and result == true
+  if not ok then return false end
+  return result == true, detail
 end

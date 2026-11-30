@@ -39,7 +39,7 @@ local function cleanup(dry_run)
   if not dry_run then
     local deleted = {}
     for _, s in ipairs(removed) do
-      if store.delete_file(s.id) then
+      if store.delete_file(s.id) and store.remove_session(s.id) then
         deleted[#deleted + 1] = s
         for i, idx_s in ipairs(state._index.sessions) do
           if idx_s.id == s.id then
