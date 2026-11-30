@@ -35,7 +35,12 @@ function M.register(tools)
       local session = require("session")
       local store   = require("session.store")
       local target  = session_id or session.current()
-      local entries = store.read_entries(target)
+      local entries, err = store.read_entries(target)
+      if not entries then
+        -- ID inválido (traversal, caminho absoluto, etc.) — erro controlado
+        -- sem vazar caminhos internos (Issue #383).
+        return "Erro: " .. (err or "ID de sessão inválido.")
+      end
       if #entries == 0 then return "Sessão não encontrada ou vazia: " .. target end
       local result = "Histórico da sessão " .. target .. ":\n\n"
       local count  = 0

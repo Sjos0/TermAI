@@ -87,6 +87,7 @@ end
 local function get_last_compaction(session_id)
   session_id = session_id or state._current
   local entries = store.read_active_entries(session_id)
+  if not entries then return nil, nil end
   for i = #entries, 1, -1 do
     if entries[i].type == "compaction" then
       return entries[i].summary, entries[i].details

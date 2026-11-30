@@ -6,7 +6,8 @@ local M = {}
 
 -- ── Leitura de todas as entradas (Completo) ─────────────────────────
 function M.read_entries(session_id)
-  local path = common.jsonl_path(session_id)
+  local path, err = common.jsonl_path(session_id)
+  if not path then return nil, err end
   local f = io.open(path, "r")
   if not f then return {} end
   local entries = {}
@@ -35,7 +36,8 @@ end
 -- Carrega strings cruas rapidamente e decodifica apenas o cabeçalho e mensagens
 -- posteriores à última compactação, ignorando o lixo antigo do JSONL.
 function M.read_active_entries(session_id)
-  local path = common.jsonl_path(session_id)
+  local path, err = common.jsonl_path(session_id)
+  if not path then return nil, err end
   local f = io.open(path, "r")
   if not f then return {} end
 
@@ -97,7 +99,8 @@ end
 
 -- ── Leitura de mensagens (compatível com antigo e novo formato) ─────────────
 function M.read_messages(session_id)
-  local entries = M.read_entries(session_id)
+  local entries, err = M.read_entries(session_id)
+  if not entries then return {} end
   if #entries == 0 then return {} end
   local is_new = (entries[1].type == "session")
   if is_new then

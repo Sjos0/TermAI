@@ -13,6 +13,7 @@ end
 -- ── JSONL: append de entrada tipada ─────────────────────────────────────────
 function M.append_entry(session_id, entry)
   local path = common.jsonl_path(session_id)
+  if not path then return false end -- ID inválido: não grava (Issue #383)
   local f = io.open(path, "a")
   if not f then return false end
   f:write(json.encode(entry) .. "\n")
@@ -23,6 +24,7 @@ end
 -- ── Header da sessão (auto-migra transcripts antigos) ───────────────────────
 function M.write_header(session_id, key)
   local path = common.jsonl_path(session_id)
+  if not path then return false end
   local f = io.open(path, "r")
   if f then
     local first = f:read("*l")
@@ -67,7 +69,9 @@ function M.append_message(session_id, msg)
 end
 
 function M.delete_file(session_id)
-  os.remove(common.jsonl_path(session_id))
+  local path = common.jsonl_path(session_id)
+  if not path then return false end
+  os.remove(path)
 end
 
 function M.list_transcript_files()
@@ -92,6 +96,7 @@ function M.rewrite_compacted_session(session_id, key, summary, tokens_before, re
   if not recent_msgs or #recent_msgs == 0 then return false end
   if not get_index_mod().ensure_dir() then return false end
   local target_path = common.jsonl_path(session_id)
+  if not target_path then return false end
   local tmp_file = target_path .. ".tmp"
   local f = io.open(tmp_file, "w")
   if not f then return false end

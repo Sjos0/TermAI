@@ -13,6 +13,7 @@ local M = {}
 -- ── Extração de metadados direto do JSONL ───────────────────────────────────
 local function extract_meta(session_id)
   local path = common.jsonl_path(session_id)
+  if not path then return nil end
   local f = io.open(path, "r")
   if not f then return nil end
   local meta = {

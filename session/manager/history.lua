@@ -54,7 +54,7 @@ end
 local function load_history()
   -- Otimização crítica: lê apenas as entradas de histórico ativas
   local entries = store.read_active_entries(state._current)
-  if #entries == 0 then
+  if not entries or #entries == 0 then
     local r = {}
     r._last_tokens = 0
     return r
