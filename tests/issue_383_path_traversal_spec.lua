@@ -16,6 +16,7 @@ local json = require("json")
 local common = require("session.store.common")
 local reader = require("session.store.reader")
 local writer = require("session.store.writer")
+local file_lock = require("session.store.file_lock")
 local original_dir = common.SESSIONS_DIR
 local sessions_dir = tmp.dir() .. "/sessions"
 os.execute("mkdir -p '" .. sessions_dir .. "'")
@@ -54,7 +55,7 @@ for _ = 1, 25 do
   check(writer.append_entry(cached_id, {type = "message", content = "cached"}),
     "gravação seguinte reutiliza o descritor aberto")
 end
-check(popen_count == 1, "26 gravações usam uma única verificação externa")
+check(popen_count == 3, "26 gravações usam três processos apenas na abertura do transcript")
 os.remove(cached_path)
 local cached_link = os.execute("ln -s '" .. external_append_path .. "' '" .. cached_path .. "'")
 check(cached_link == true, "symlink substituto criado após a abertura do descritor")
@@ -68,6 +69,42 @@ check(popen_count == 1, "substituição por symlink não cria novo subprocesso")
 io.popen = original_popen
 require("session.store.writer.append_cache").close(cached_id)
 os.remove(cached_path)
+
+-- Outro processo pode anexar, mas não pode compactar/remover enquanto o cache está aberto.
+local locked_id = "TUI:main:cross-process-lock"
+local locked_path = sessions_dir .. "/TUI-main-cross-process-lock.jsonl"
+check(writer.append_entry(locked_id, {type = "message", content = "before-lock"}),
+  "transcript de concorrência criado")
+local other_process_lock = file_lock.acquire_shared(locked_path)
+check(other_process_lock ~= nil, "segunda instância adquire lock compartilhado")
+local other_writer = assert(io.open(locked_path, "a"))
+other_writer:write(json.encode({type = "message", content = "other-process-append"}) .. "\\n")
+other_writer:close()
+check(writer.rewrite_compacted_session(locked_id, "key", "summary", 10,
+  {{role = "system"}, {role = "user", content = "kept"}}) == false,
+  "compactação não substitui arquivo usado por outra instância")
+local locked_entries = reader.read_entries(locked_id)
+check(locked_entries[#locked_entries].content == "other-process-append",
+  "gravação da outra instância continua no transcript atual")
+other_process_lock:release()
+check(writer.rewrite_compacted_session(locked_id, "key", "summary", 10,
+  {{role = "system"}, {role = "user", content = "kept"}}),
+  "compactação prossegue após liberação do lock concorrente")
+check(writer.append_entry(locked_id, {type = "message", content = "after-compaction"}),
+  "append reabre o novo arquivo após compactação")
+local compacted_entries = reader.read_entries(locked_id)
+check(compacted_entries[#compacted_entries].content == "after-compaction",
+  "nova gravação fica no arquivo substituto, não no inode antigo")
+
+local delete_lock = file_lock.acquire_shared(locked_path)
+check(delete_lock ~= nil, "outra instância mantém o transcript aberto")
+check(writer.delete_file(locked_id) == false,
+  "exclusão não remove transcript usado por outra instância")
+check(#reader.read_entries(locked_id) > 0,
+  "transcript permanece disponível quando a exclusão é bloqueada")
+delete_lock:release()
+check(writer.delete_file(locked_id) == true,
+  "exclusão ocorre depois que a outra instância libera o lock")
 
 -- O diretório só usa realpath uma vez; consultas repetidas validam o filho.
 local original_popen = io.popen
