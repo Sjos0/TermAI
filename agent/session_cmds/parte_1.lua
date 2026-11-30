@@ -21,8 +21,8 @@ return function(M, N)
     local confirm = io.read()
     if confirm and confirm:lower() == "s" then
       if not session.reset() then
-        io.write("\\27[38;5;220m[WARN] Outra instância está usando este histórico. "
-          .. "A conversa não foi alterada; feche a outra instância e tente novamente.\\27[0m\\n\\n")
+        io.write("\27[38;5;220m[WARN] Outra instância está usando este histórico. "
+          .. "A conversa não foi alterada; feche a outra instância e tente novamente.\27[0m\n\n")
         io.flush()
         return
       end
@@ -43,7 +43,13 @@ return function(M, N)
     io.flush()
     local confirm = io.read()
     if confirm and confirm:lower() == "s" then
-      local next_id = session.delete_current()
+      local next_id, delete_error = session.delete_current()
+      if not next_id then
+        io.write("\27[38;5;220m[WARN] Não foi possível deletar: "
+          .. tostring(delete_error) .. ".\27[0m\n\n")
+        io.flush()
+        return
+      end
       io.write("\27[38;5;114m[OK] Conversa deletada. Migrando para: " .. next_id .. "\27[0m\n")
       io.write("\27[38;5;243mA TUI vai reiniciar...\27[0m\n\n")
       io.flush()
