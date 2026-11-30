@@ -20,7 +20,12 @@ return function(M, N)
     io.flush()
     local confirm = io.read()
     if confirm and confirm:lower() == "s" then
-      session.reset()
+      if not session.reset() then
+        io.write("\\27[38;5;220m[WARN] Outra instância está usando este histórico. "
+          .. "A conversa não foi alterada; feche a outra instância e tente novamente.\\27[0m\\n\\n")
+        io.flush()
+        return
+      end
       rebuild_ctx(ctx)
       -- Sessão resetada: reinicia ciclo de flush do zero
       mf.marcar_flush(0)
