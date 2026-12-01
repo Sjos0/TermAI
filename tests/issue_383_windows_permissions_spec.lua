@@ -16,7 +16,7 @@ local real_execute, real_popen, real_getenv = os.execute, io.popen, os.getenv
 local original_config = package.config
 package.config = "\\\n;\n?\n!\n-"
 
-local icacls_calls = 0
+local reset_calls, acl_calls = 0, 0
 io.popen = function(command, mode)
   if command:find("powershell", 1, true) then
     return {
@@ -27,9 +27,13 @@ io.popen = function(command, mode)
   return real_popen(command, mode)
 end
 os.execute = function(command)
-  if command:find("icacls ", 1, true) then
-    icacls_calls = icacls_calls + 1
-    if icacls_calls == 1 then return nil, "exit", 1 end
+  if command:find("icacls ", 1, true) and command:find("/reset", 1, true) then
+    reset_calls = reset_calls + 1
+    return true, "exit", 0
+  end
+  if command:find("icacls ", 1, true) and command:find("/inheritance:r", 1, true) then
+    acl_calls = acl_calls + 1
+    if acl_calls == 1 then return nil, "exit", 1 end
     return true, "exit", 0
   end
   if command:find("if not exist ", 1, true) then return true, "exit", 0 end
@@ -42,11 +46,12 @@ local path = "C:\\Temp\\TermAI-issue-383-permissions"
 local ok, err = fs.ensure_directory(path)
 check(ok == false and type(err) == "string" and err:find("icacls", 1, true) ~= nil,
   "falha simulada do icacls rejeita a operação com erro explícito")
-check(icacls_calls == 1, "icacls foi realmente executado na primeira tentativa")
+check(reset_calls == 1 and acl_calls == 1,
+  "icacls reset e aplicação de ACL foram executados na primeira tentativa")
 check(fs.ensure_directory(path) == true,
   "nova tentativa Windows reaplica a ACL antes de aceitar o diretório")
-check(icacls_calls == 2,
-  "falha do icacls não foi armazenada no cache como ACL protegida")
+check(reset_calls == 2 and acl_calls == 2,
+  "falha da ACL não foi armazenada no cache como diretório protegido")
 
 package.loaded["tests.helpers.issue_383_permissions"] = nil
 local permission_checks = require("tests.helpers.issue_383_permissions")

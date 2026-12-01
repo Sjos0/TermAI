@@ -27,23 +27,6 @@ if protected then
   require("tests.helpers.issue_383_permissions").check_acl(check, path)
 else
   print("ERRO: " .. tostring(err))
-  local function debug_command(command)
-    local pipe = io.popen(command .. " 2>&1", "r")
-    local output = pipe and pipe:read("*a") or "<io.popen indisponível>"
-    local status, reason, code
-    if pipe then status, reason, code = pipe:close() end
-    print("DEBUG CMD: " .. command)
-    print("DEBUG OUTPUT: " .. tostring(output))
-    print("DEBUG EXIT: " .. tostring(status) .. "/" .. tostring(reason) .. "/" .. tostring(code))
-  end
-  local quoted_path = '"' .. path:gsub('"', '""') .. '"'
-  local username = os.getenv("USERNAME") or ""
-  debug_command("whoami")
-  debug_command("if exist " .. quoted_path .. " (echo exists) else (echo missing)")
-  debug_command("icacls " .. quoted_path)
-  debug_command("icacls " .. quoted_path .. " /reset")
-  debug_command("icacls " .. quoted_path .. " /inheritance:r /grant:r \"" .. username .. ":(OI)(CI)F\"")
-  debug_command("icacls " .. quoted_path .. " /reset /inheritance:r /grant:r \"" .. username .. ":(OI)(CI)F\"")
 end
 
 os.execute("rmdir /s /q \"" .. path:gsub('"', '""') .. "\" >nul 2>nul")

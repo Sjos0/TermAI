@@ -1,5 +1,6 @@
 -- common/fs.lua — Operações portáveis de filesystem.
 local M = {}
+local permissions = require("session.store.common.fs_permissions")
 local SEP = package.config:sub(1, 1)
 local ensured_directories = {}
 M.PATH_SEP = SEP
@@ -72,24 +73,8 @@ function M.ensure_directory(path)
     return false, "não foi possível criar o diretório de armazenamento"
   end
   if path_has_symlink(path) then return false, "diretório contém symlink" end
-  local permissions_command
-  if SEP == "\\" then
-    -- Remove ACEs explícitas antigas antes de restringir a ACL ao usuário atual.
-    permissions_command = "icacls " .. shell_quote(path)
-      .. " /reset /inheritance:r /grant:r "
-      .. shell_quote((os.getenv("USERNAME") or "") .. ":(OI)(CI)F")
-      .. " >nul 2>nul"
-  else
-    permissions_command = "chmod 700 " .. shell_quote(path) .. " >/dev/null 2>&1"
-  end
-  local permissions_ok, permissions_reason, permissions_code =
-    os.execute(permissions_command)
-  if not command_succeeded(permissions_ok, permissions_reason, permissions_code) then
-    local command_name = SEP == "\\" and "icacls" or "chmod 700"
-    local status = permissions_code or permissions_reason or permissions_ok
-    return false, "não foi possível aplicar permissões privadas (" .. command_name
-      .. ", status=" .. tostring(status) .. ")"
-  end
+  local permissions_ok, permissions_error = permissions.apply(path, SEP, shell_quote)
+  if not permissions_ok then return false, permissions_error end
   if path_has_symlink(path) then return false, "diretório contém symlink" end
   ensured_directories[path] = true
   return true
