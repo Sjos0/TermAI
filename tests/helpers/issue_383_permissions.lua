@@ -37,7 +37,7 @@ function M.check_acl(check, path)
   local username = (os.getenv("USERNAME") or ""):lower()
   local expected_entries, unexpected_entries, valid_user_entry = 0, 0, false
   for line in output:gmatch("[^\r\n]+") do
-    local principal, permissions = line:match("^%s*(.-):%s*(.*)$")
+    local principal, permissions = line:match("^(.*):%s*(%b().*)$")
     if principal and permissions:find("%(") then
       local normalized = principal:lower()
       local suffix = "\\" .. username

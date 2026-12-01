@@ -73,11 +73,11 @@ local function inspect_acl(output)
   return results
 end
 
-local valid = inspect_acl("C:\\Temp\\TermAI-issue-383-acl\n  HOST\\sam:(OI)(CI)(F)\n")
+local valid = inspect_acl("C:\\Temp\\TermAI-issue-383-acl HOST\\sam:(OI)(CI)(F)\n")
 check(valid[1] == true and valid[2] == true,
   "verificação ACL aceita somente o usuário atual com Full Control")
-local invalid = inspect_acl("C:\\Temp\\TermAI-issue-383-acl\n"
-  .. "  HOST\\sam:(I)(OI)(CI)(F)\n  Everyone:(F)\n")
+local invalid = inspect_acl("C:\\Temp\\TermAI-issue-383-acl HOST\\sam:(I)(OI)(CI)(F)\n"
+  .. "  Everyone:(F)\n")
 check(invalid[1] == true and invalid[2] == false,
   "verificação ACL rejeita ACE herdada e principal adicional")
 
