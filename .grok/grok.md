@@ -794,3 +794,14 @@ Inclui #305 fundo seletivo + #307 TAB expand.
 **Integração:** #378 merge f0e225c7a012aad2cc68bd5fc62dfdbdb9fa2bef; #364 merge cb76ae8389e151dab64aabcd838cd140a9ae4fe3.
 **CI pós-merge:** run 46206850067 (após #378) SUCCESS; run 46207242351 (após #364) SUCCESS.
 **Author:** Ameno (orquestrador)
+
+## 2026-12-01 - [release v1.42.3]
+**Tipo:** PATCH — hardening de segurança e confiabilidade da persistência, sem quebra intencional de compatibilidade.
+**Inclui:**
+- PR #382 / Issues #372 e #383: validação dos IDs de sessão e dos argumentos estruturados de Edit; bloqueio de path traversal e symlinks; permissões privadas com fail-closed.
+- Persistência append-only por escritor, replay causal com relógios lógicos Lamport, snapshots imutáveis/versionados e tombstones no índice.
+- Proteção contra perda de mensagens em concorrência, compactação baseada em snapshot obsoleto e cursor de Memory Flush desalinhado.
+- Compatibilidade de leitura dos históricos JSONL legados; sem dependência de flock/util-linux.
+**Integração:** PR #382 merge commit 1bb5c4e6772aeefa778d41fff14ea2f8b1047294.
+**CI da PR:** run 46552630468, tentativa 2 — jobs Lua e Windows ACL SUCCESS (2/2).
+**Author:** Ameno (orquestrador)

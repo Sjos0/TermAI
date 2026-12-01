@@ -995,3 +995,12 @@ Varredura token: memória e repo limpos; autonomia sem valor secreto.
 - Commits de merge: #378 f0e225c7a012aad2cc68bd5fc62dfdbdb9fa2bef; #364 cb76ae8389e151dab64aabcd838cd140a9ae4fe3.
 - CI da main pós-merge aprovada: runs 46206850067 e 46207242351.
 - Próxima tag SemVer: v1.42.2.
+
+## Release v1.42.3 — 2026-12-01
+- PATCH sobre v1.42.2; inclui a PR #382, integrada na main.
+- PR #382 / Issues #372 e #383: validação de IDs de sessão e argumentos da ferramenta Edit; bloqueio de path traversal/symlinks; permissões privadas com fail-closed.
+- Persistência append-only por escritor, replay causal com relógios lógicos, snapshots versionados e tombstones para o índice.
+- Proteção contra gravações concorrentes, compactação obsoleta e perda de mensagens no Memory Flush; compatibilidade de leitura dos JSONL legados.
+- Merge commit: 1bb5c4e6772aeefa778d41fff14ea2f8b1047294.
+- CI da PR #382 após reexecução completa: run 46552630468, tentativa 2 — Lua e Windows ACL SUCCESS (2/2).
+- Próxima tag SemVer: v1.42.3.
