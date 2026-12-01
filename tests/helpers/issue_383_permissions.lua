@@ -52,9 +52,16 @@ function M.check_acl(check, path)
       end
     end
   end
-  check(username ~= "" and expected_entries == 1 and valid_user_entry
-      and unexpected_entries == 0,
+  local acl_ok = username ~= "" and expected_entries == 1 and valid_user_entry
+    and unexpected_entries == 0
+  check(acl_ok,
     "ACL Windows contém somente o usuário atual com Full Control e sem herança")
+  return acl_ok, output, {
+    username = username,
+    expected_entries = expected_entries,
+    unexpected_entries = unexpected_entries,
+    valid_user_entry = valid_user_entry,
+  }
 end
 
 return M

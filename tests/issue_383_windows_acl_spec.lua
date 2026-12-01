@@ -24,7 +24,15 @@ local fs = require("session.store.common.fs")
 local protected, err = fs.ensure_directory(path)
 check(protected == true, "diretório temporário é protegido por icacls")
 if protected then
-  require("tests.helpers.issue_383_permissions").check_acl(check, path)
+  local acl_ok, acl_output, details =
+    require("tests.helpers.issue_383_permissions").check_acl(check, path)
+  if not acl_ok then
+    print("ACL OUTPUT: " .. tostring(acl_output))
+    print("ACL DETAILS: " .. tostring(details and details.username)
+      .. "; expected=" .. tostring(details and details.expected_entries)
+      .. "; unexpected=" .. tostring(details and details.unexpected_entries)
+      .. "; valid_user_entry=" .. tostring(details and details.valid_user_entry))
+  end
 else
   print("ERRO: " .. tostring(err))
 end
