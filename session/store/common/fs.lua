@@ -86,7 +86,9 @@ function M.ensure_directory(path)
     os.execute(permissions_command)
   if not command_succeeded(permissions_ok, permissions_reason, permissions_code) then
     local command_name = SEP == "\\" and "icacls" or "chmod 700"
-    return false, "não foi possível aplicar permissões privadas (" .. command_name .. ")"
+    local status = permissions_code or permissions_reason or permissions_ok
+    return false, "não foi possível aplicar permissões privadas (" .. command_name
+      .. ", status=" .. tostring(status) .. ")"
   end
   if path_has_symlink(path) then return false, "diretório contém symlink" end
   ensured_directories[path] = true
