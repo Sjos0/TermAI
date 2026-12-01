@@ -1,62 +1,97 @@
--- session/store/index.lua — Controle do índice das sessões (sessions.json).
-local json = require("json")
-local common = require("session.store.common")
-
+-- index.lua — API do índice baseada em eventos incrementais.
+local io_ops = require("session.store.index_io")
 local M = {}
 
-local SESSIONS_FILE = common.SESSIONS_DIR .. "/sessions.json"
-local LEGACY_INDEX  = common.SESSIONS_DIR .. "/index.json"
+local function find_session(index, id)
+  for _, session in ipairs(index.sessions or {}) do
+    if session.id == id then return session end
+  end
+end
+
+local function copy_table(source)
+  local result = {}
+  for key, value in pairs(source or {}) do result[key] = value end
+  return result
+end
 
 function M.ensure_dir()
-  local ok, _, code = os.execute('mkdir -p "' .. common.SESSIONS_DIR .. '"')
-  if not ok then
-    io.write("\27[38;5;203m⚠️  [Medula] Falha crítica ao criar diretório de dados: " .. tostring(common.SESSIONS_DIR) .. "\27[0m\n")
-    io.flush()
-    return false
-  end
-  return true
+  return io_ops.ensure_dir()
 end
 
--- ── Migração automática do store ────────────────────────────────────────────
-local function migrate_store()
-  local sf = io.open(SESSIONS_FILE, "r")
-  if sf then sf:close(); return end
-  local lf = io.open(LEGACY_INDEX, "r")
-  if lf then
-    lf:close()
-    os.rename(LEGACY_INDEX, SESSIONS_FILE)
-  end
-end
-
--- ── Index (sessions.json) Atômico com Rename POSIX ──────────────────────────
 function M.load_index()
-  M.ensure_dir()
-  migrate_store()
-  local f = io.open(SESSIONS_FILE, "r")
-  if not f then return { active = nil, sessions = {} } end
-  local raw = f:read("*a"); f:close()
-  local ok, data = pcall(json.decode, raw)
-  if not ok or type(data) ~= "table" then
-    return { active = nil, sessions = {} }
-  end
-  if not data.sessions then data.sessions = {} end
-  return data
+  return io_ops.load()
 end
 
 function M.save_index(data)
-  if not M.ensure_dir() then return false end
-  local tmp_file = SESSIONS_FILE .. ".tmp"
-  local f = io.open(tmp_file, "w")
-  if not f then return false end
-  f:write(json.encode(data))
-  f:close()
-
-  local ok, err = os.rename(tmp_file, SESSIONS_FILE)
-  if not ok then
-    os.remove(tmp_file)
-    return false
+  if type(data) ~= "table" or type(data.sessions) ~= "table" then return false end
+  local current = io_ops.load()
+  if not current then return false end
+  local known = {}
+  for _, session in ipairs(current.sessions) do known[session.id] = true end
+  for _, incoming in ipairs(data.sessions) do
+    if incoming.id and not known[incoming.id]
+        and not current.deleted_sessions[incoming.id] then
+      local ok = io_ops.append_event({type = "session_created", session = copy_table(incoming)})
+      if not ok then return false end
+      known[incoming.id] = true
+    end
+  end
+  if not current.active and data.active and known[data.active] then
+    return io_ops.append_event({type = "active_changed", session_id = data.active})
   end
   return true
+end
+
+function M.update_session(session_id, updater)
+  if type(session_id) ~= "string" or type(updater) ~= "function" then return false end
+  local current = io_ops.load()
+  local session = current and find_session(current, session_id)
+  if not session then return false, "sessão não encontrada no índice" end
+  local before, after = copy_table(session), copy_table(session)
+  local ok, err = pcall(updater, after)
+  if not ok then return false, tostring(err) end
+  local patch, increments, remove = {}, {}, {}
+  for key, value in pairs(before) do
+    if after[key] == nil then
+      remove[#remove + 1] = key
+    elseif value ~= after[key] then
+      if (key == "msg_count" or key == "compaction_count")
+          and type(after[key]) == "number" and after[key] == (value or 0) + 1 then
+        increments[key] = 1
+      else
+        patch[key] = after[key]
+      end
+    end
+  end
+  for key, value in pairs(after) do
+    if before[key] == nil and value ~= nil then patch[key] = value end
+  end
+  local saved, save_error = io_ops.append_event({
+    type = "session_patch", session_id = session_id,
+    patch = patch, increments = increments, remove = remove,
+  })
+  if not saved then return false, save_error end
+  local refreshed = io_ops.load()
+  local latest = refreshed and find_session(refreshed, session_id)
+  if not latest then return false, "sessão removida durante a atualização" end
+  return true, copy_table(latest)
+end
+
+function M.set_active(session_id)
+  if type(session_id) ~= "string" then return false end
+  local current = io_ops.load()
+  if not current or current.deleted_sessions[session_id] or not find_session(current, session_id) then
+    return false, "sessão ativa não existe no índice"
+  end
+  return io_ops.append_event({type = "active_changed", session_id = session_id})
+end
+
+function M.remove_session(session_id)
+  if type(session_id) ~= "string" then return false end
+  return io_ops.append_event({
+    type = "session_deleted", session_id = session_id,
+    timestamp = os.date("!%Y-%m-%dT%H:%M:%S"),
+  })
 end
 
 return M

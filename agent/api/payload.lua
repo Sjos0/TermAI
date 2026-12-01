@@ -18,9 +18,19 @@ local function build_payload(ctx, txt, role, stream)
 
   local safe_max = math.min(ctx.active.max_tokens, available)
 
+  local api_messages = {}
+  for i, message in ipairs(ctx.msgs) do
+    local clean = {}
+    for key, value in pairs(message) do
+      if key ~= "_session_entry_id" and key ~= "_session_entry_ids" then
+        clean[key] = value
+      end
+    end
+    api_messages[i] = clean
+  end
   local payload = {
     model       = ctx.active.model_id,
-    messages    = ctx.msgs,
+    messages    = api_messages,
     temperature = ctx.cfg and (ctx.cfg.agents.defaults.temperature or 0.5) or 0.5,
     max_tokens  = safe_max,
   }

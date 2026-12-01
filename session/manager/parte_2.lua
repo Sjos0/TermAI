@@ -5,12 +5,19 @@ return function(M, N)
 
   function M.switch(target_id)
     if not sess_ops.find_session(target_id) then return nil end
+    if not store.set_active(target_id) then return nil end
     state._index.active = target_id
     state._current      = target_id
     store.write_header(state._current, generate.key())
-    local s = sess_ops.find_session(state._current)
-    if s then s.last_activity = date_utils.now_iso() end
-    store.save_index(state._index)
+    local now = date_utils.now_iso()
+    local ok, updated = store.update_session(state._current, function(session)
+      session.last_activity = now
+      session.updated_at = now
+    end)
+    local current = sess_ops.find_session(state._current)
+    if ok and current and updated then
+      for key, value in pairs(updated) do current[key] = value end
+    end
     return M.load_history()
   end
 
@@ -34,6 +41,8 @@ return function(M, N)
 
   M.get_flush_index  = flush.get_flush_index
 
+  M.get_flush_anchor = flush.get_flush_anchor
+
   M.save_flush_index = flush.save_flush_index
 
 
@@ -45,17 +54,23 @@ return function(M, N)
     if fresh == nil then fresh = true end  -- default: confiável (compat retroativa)
     local s = sess_ops.find_session(state._current)
     if s and s.total_tokens and s.total_tokens >= tokens then return end
-    store.append_entry(state._current, {
+    local now = date_utils.now_iso()
+    if not store.append_entry(state._current, {
       type        = "session_tokens",
       tokens      = tokens,
       fresh       = fresh,
-      timestamp   = date_utils.now_iso(),
-    })
-    if s then
-      s.total_tokens = tokens
-      s.updated_at   = date_utils.now_iso()
+      timestamp   = now,
+    }) then return false end
+    local updated, current = store.update_session(state._current, function(entry)
+      if (entry.total_tokens or 0) < tokens then
+        entry.total_tokens = tokens
+        entry.updated_at = now
+      end
+    end)
+    if not updated then return true end
+    if s and current then
+      for key, value in pairs(current) do s[key] = value end
     end
-    store.save_index(state._index)
   end
 
 

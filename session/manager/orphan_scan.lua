@@ -6,47 +6,32 @@
 -- conteúdo do arquivo e registra a sessão no índice em memória + disco.
 local state  = require("session.manager.state")
 local store  = require("session.store")
-local json   = require("json")
 local common = require("session.store.common")
 local M = {}
 
--- ── Extração de metadados direto do JSONL ───────────────────────────────────
+-- Metadados são extraídos da projeção, que combina legado e journal.
 local function extract_meta(session_id)
-  local path = common.jsonl_path(session_id)
-  local f = io.open(path, "r")
-  if not f then return nil end
+  local entries = store.read_entries(session_id)
+  if not entries or #entries == 0 then return nil end
   local meta = {
-    key           = nil,
-    created_at    = nil,
-    last_activity = nil,
-    first_msg_ts  = nil,
-    msg_count     = 0,
-    total_tokens  = 0,
+    key = nil, created_at = nil, last_activity = nil,
+    first_msg_ts = nil, msg_count = 0, total_tokens = 0,
   }
-  for line in f:lines() do
-    local trimmed = line:match("^%s*(.-)%s*$")
-    if trimmed ~= "" then
-      local ok, e = pcall(json.decode, trimmed)
-      if ok and type(e) == "table" then
-        if e.type == "session" then
-          -- Header: primeira fonte de created_at/key
-          if not meta.key       then meta.key       = e.key end
-          if not meta.created_at then meta.created_at = e.timestamp end
-        elseif e.type == "message" then
-          meta.msg_count = meta.msg_count + 1
-          if e.timestamp then
-            if not meta.first_msg_ts  then meta.first_msg_ts  = e.timestamp end
-            meta.last_activity = e.timestamp
-          end
-          -- total_tokens rastreia o último contexto conhecido (>0)
-          if e.tokens and e.tokens > 0 then meta.total_tokens = e.tokens end
-        elseif e.type == "session_tokens" and e.tokens and e.tokens > 0 then
-          meta.total_tokens = e.tokens
-        end
+  for _, entry in ipairs(entries) do
+    if entry.type == "session" then
+      meta.key = meta.key or entry.key
+      meta.created_at = meta.created_at or entry.timestamp
+    elseif entry.type == "message" then
+      meta.msg_count = meta.msg_count + 1
+      if entry.timestamp then
+        meta.first_msg_ts = meta.first_msg_ts or entry.timestamp
+        meta.last_activity = entry.timestamp
       end
+      if entry.tokens and entry.tokens > 0 then meta.total_tokens = entry.tokens end
+    elseif entry.type == "session_tokens" and entry.tokens and entry.tokens > 0 then
+      meta.total_tokens = entry.tokens
     end
   end
-  f:close()
   return meta
 end
 
@@ -54,15 +39,18 @@ end
 -- Retorna a quantidade de sessões recuperadas (0 = nada a fazer, sem I/O extra).
 local function scan()
   local known = {}
+  local deleted = state._index.deleted_sessions or {}
   for _, s in ipairs(state._index.sessions) do
     known[s.id] = true
   end
 
+  local files, files_error = store.list_transcript_files()
+  if not files then return nil, files_error or "não foi possível listar os arquivos de sessão" end
   local recovered = 0
-  for _, fname in ipairs(store.list_transcript_files()) do
-    -- Nome do arquivo volta ao formato de ID: TUI-main-0333b7 -> TUI:main:0333b7
-    local sid = fname:gsub("-", ":")
-    if not known[sid] then
+  for _, fname in ipairs(files) do
+    -- O writer já retorna IDs decodificados dos shards e dos JSONL legados.
+    local sid = fname
+    if not known[sid] and not deleted[sid] then
       local meta = extract_meta(sid)
       if meta then
         state._index.sessions[#state._index.sessions + 1] = {
@@ -83,7 +71,8 @@ local function scan()
   end
 
   if recovered > 0 then
-    store.save_index(state._index)
+    local saved, save_error = store.save_index(state._index)
+    if not saved then return nil, save_error or "não foi possível salvar o índice recuperado" end
   end
   return recovered
 end

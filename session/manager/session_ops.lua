@@ -30,8 +30,15 @@ local function create_session_entry()
 end
 
 local function set_model(model_ref)
-  local s = find_session(state._current)
-  if s then s.model = model_ref; store.save_index(state._index) end
+  local now = date_utils.now_iso()
+  local ok, updated = store.update_session(state._current, function(session)
+    session.model = model_ref
+    session.updated_at = now
+  end)
+  local local_session = find_session(state._current)
+  if ok and local_session and updated then
+    for key, value in pairs(updated) do local_session[key] = value end
+  end
 end
 
 local function list()

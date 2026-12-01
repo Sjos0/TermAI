@@ -2,6 +2,11 @@
 local json = require("json")
 local M = {}
 
+local function decode_args(tc)
+  local decoder = tc.name == "Edit" and json.decode_preserve_array_nulls or json.decode
+  return pcall(decoder, tc.arguments ~= "" and tc.arguments or "{}")
+end
+
 local _tools = (function()
   local ok, t = pcall(require, "tools")
   return ok and t or nil
@@ -23,7 +28,7 @@ function M.parse(acc)
   if #acc == 0 then return nil end
   local out = {}
   for _, tc in ipairs(acc) do
-    local ok, a = pcall(json.decode, tc.arguments ~= "" and tc.arguments or "{}")
+    local ok, a = decode_args(tc)
     out[#out + 1] = {
       id   = tc.id,
       name = tc.name,
@@ -51,7 +56,7 @@ function M.filter(acc)
   for _, tc in ipairs(acc) do
     if tc.name ~= "" and reg and reg[tc.name] then
       local d = reg[tc.name]
-      local ok, a = pcall(json.decode, tc.arguments ~= "" and tc.arguments or "{}")
+      local ok, a = decode_args(tc)
       a = (ok and type(a) == "table") and a or {}
       local valid = true
       if d.schema and d.schema.required then
