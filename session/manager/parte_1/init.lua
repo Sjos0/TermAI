@@ -5,15 +5,19 @@ return function(M, N)
 
   function M.init(session_config)
     state._config = session_config or {}
-    if not store.ensure_dir() then
-      return nil, "não foi possível criar ou proteger o diretório de sessões"
+    local directory_ready, directory_error = store.ensure_dir()
+    if not directory_ready then
+      return nil, directory_error or "não foi possível criar ou proteger o diretório de sessões"
     end
     local loaded_index, index_error = store.load_index()
     if not loaded_index then
       return nil, index_error or "não foi possível carregar o índice de sessões"
     end
     state._index = loaded_index
-    orphan.scan()
+    local recovered, orphan_error = orphan.scan()
+    if recovered == nil then
+      return nil, orphan_error or "não foi possível verificar sessões órfãs"
+    end
 
     if not state._index.active or not sess_ops.find_session(state._index.active) then
       local id = sess_ops.create_session_entry()

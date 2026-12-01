@@ -7,6 +7,7 @@ local function check(ok, label)
 end
 
 local tmp = require("tests.helpers.tmp")
+local permission_checks = require("tests.helpers.issue_383_permissions")
 local json = require("json")
 local common = require("session.store.common")
 local original_dir = common.SESSIONS_DIR
@@ -113,14 +114,7 @@ os.remove(index_link)
 check(os.rename(index_backup, index_link) == true, "journal do índice restaurado")
 check(index.ensure_dir(), "índice recupera depois de remover symlink")
 
-if package.config:sub(1,1) ~= "\\" then
-  local mode = io.popen("stat -c '%a' '" .. sessions_dir .. "'")
-  local value = mode and mode:read("*l") or nil
-  if mode then mode:close() end
-  check(value == "700", "diretório de sessões tem permissão privada 700")
-else
-  check(true, "ACL de diretório é aplicada no Windows pelo helper")
-end
+permission_checks.check_acl(check, sessions_dir)
 
 local root_link = sessions_dir .. "-symlink"
 check(symlink(outside_dir, root_link) == true, "symlink de raiz criado")

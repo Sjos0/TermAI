@@ -44,8 +44,10 @@ local function scan()
     known[s.id] = true
   end
 
+  local files, files_error = store.list_transcript_files()
+  if not files then return nil, files_error or "não foi possível listar os arquivos de sessão" end
   local recovered = 0
-  for _, fname in ipairs(store.list_transcript_files()) do
+  for _, fname in ipairs(files) do
     -- O writer já retorna IDs decodificados dos shards e dos JSONL legados.
     local sid = fname
     if not known[sid] and not deleted[sid] then
@@ -69,7 +71,8 @@ local function scan()
   end
 
   if recovered > 0 then
-    store.save_index(state._index)
+    local saved, save_error = store.save_index(state._index)
+    if not saved then return nil, save_error or "não foi possível salvar o índice recuperado" end
   end
   return recovered
 end

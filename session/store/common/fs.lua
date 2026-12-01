@@ -58,7 +58,7 @@ end
 M.path_has_symlink = path_has_symlink
 
 function M.ensure_directory(path)
-  if path_has_symlink(path) then return false end
+  if path_has_symlink(path) then return false, "diretório contém symlink" end
   if ensured_directories[path] then return true end
   local command
   if SEP == "\\" then
@@ -67,15 +67,28 @@ function M.ensure_directory(path)
   else
     command = "mkdir -p " .. shell_quote(path) .. " >/dev/null 2>&1"
   end
-  local ok, _, code = os.execute(command)
-  if not (ok == true or code == 0) then return false end
-  if path_has_symlink(path) then return false end
-  if SEP == "\\" then
-    os.execute("icacls " .. shell_quote(path) .. " /inheritance:r /grant:r "
-      .. shell_quote((os.getenv("USERNAME") or "") .. ":(OI)(CI)F") .. " >nul 2>nul")
-  else
-    os.execute("chmod 700 " .. shell_quote(path) .. " >/dev/null 2>&1")
+  local created, create_reason, create_code = os.execute(command)
+  if not command_succeeded(created, create_reason, create_code) then
+    return false, "não foi possível criar o diretório de armazenamento"
   end
+  if path_has_symlink(path) then return false, "diretório contém symlink" end
+  local permissions_command
+  if SEP == "\\" then
+    -- Remove ACEs explícitas antigas antes de restringir a ACL ao usuário atual.
+    permissions_command = "icacls " .. shell_quote(path)
+      .. " /reset /inheritance:r /grant:r "
+      .. shell_quote((os.getenv("USERNAME") or "") .. ":(OI)(CI)F")
+      .. " >nul 2>nul"
+  else
+    permissions_command = "chmod 700 " .. shell_quote(path) .. " >/dev/null 2>&1"
+  end
+  local permissions_ok, permissions_reason, permissions_code =
+    os.execute(permissions_command)
+  if not command_succeeded(permissions_ok, permissions_reason, permissions_code) then
+    local command_name = SEP == "\\" and "icacls" or "chmod 700"
+    return false, "não foi possível aplicar permissões privadas (" .. command_name .. ")"
+  end
+  if path_has_symlink(path) then return false, "diretório contém symlink" end
   ensured_directories[path] = true
   return true
 end

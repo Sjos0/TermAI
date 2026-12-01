@@ -82,13 +82,16 @@ local function apply_event(data, event)
 end
 
 function M.ensure_dir()
-  return common.ensure_directory(common.SESSIONS_DIR)
-    and common.ensure_directory(common.index_journal_dir())
-    and common.ensure_directory(common.index_snapshot_dir())
+  local ok, err = common.ensure_directory(common.SESSIONS_DIR)
+  if not ok then return false, err or "diretório de sessões indisponível" end
+  ok, err = common.ensure_directory(common.index_journal_dir())
+  if not ok then return false, err or "diretório de journal indisponível" end
+  return common.ensure_directory(common.index_snapshot_dir())
 end
 
 function M.append_event(event)
-  if not M.ensure_dir() then return false, "diretório de sessões indisponível" end
+  local ready, directory_error = M.ensure_dir()
+  if not ready then return false, directory_error or "diretório de sessões indisponível" end
   local ok, event_id, sequence = journal.append(common.index_journal_dir(), event)
   if not ok then return false, event_id end
   if sequence % 64 == 0 then M.load() end
@@ -96,7 +99,8 @@ function M.append_event(event)
 end
 
 function M.load()
-  if not M.ensure_dir() then return nil, "diretório de sessões indisponível" end
+  local ready, directory_error = M.ensure_dir()
+  if not ready then return nil, directory_error or "diretório de sessões indisponível" end
   local legacy, legacy_signature, legacy_error = read_legacy()
   local snapshot, has_snapshots = journal.read_best_snapshot(
     common.index_snapshot_dir(), legacy_signature)

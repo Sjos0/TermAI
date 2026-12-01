@@ -44,3 +44,16 @@ jobs:
             fi
           done
           exit $fail
+
+  windows-acl:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Lua 5.4
+        uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: "5.4"
+
+      - name: Verificar ACL real do diretório de sessões
+        run: lua tests/issue_383_windows_acl_spec.lua

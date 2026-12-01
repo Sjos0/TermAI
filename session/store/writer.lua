@@ -26,7 +26,10 @@ function M.delete_file(session_id)
 end
 
 function M.list_transcript_files()
-  get_index_mod().ensure_dir()
+  local ready, directory_error = get_index_mod().ensure_dir()
+  if not ready then
+    return nil, directory_error or "diretório de sessões indisponível"
+  end
   local files, seen, journal_ids = {}, {}, {}
   local journal_root = common.join(common.SESSIONS_DIR, ".journal")
   for _, entry in ipairs(common.list_directories(journal_root)) do
