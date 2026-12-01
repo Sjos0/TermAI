@@ -50,6 +50,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Preparar compilador MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Instalar Lua 5.4
         uses: leafo/gh-actions-lua@v10
         with:
