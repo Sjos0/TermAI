@@ -1,4 +1,7 @@
-return {
+-- providers/openrouter.lua — OpenRouter (OpenAI-compatible)
+local openai_list = require("providers.openai_models_list")
+
+local M = {
   id      = "openrouter",
   name    = "OpenRouter",
   baseUrl = "https://openrouter.ai/api/v1",
@@ -59,3 +62,31 @@ return {
     },
   },
 }
+
+function M.fetch_remote_models()
+  local api_key = nil
+  local ok_keys, keys_mod = pcall(require, "models.keys")
+  if ok_keys and keys_mod and keys_mod.active then
+    api_key = keys_mod.active(M.id)
+  end
+  if (not api_key or api_key == "") then
+    local ok_store, store = pcall(require, "models.store")
+    if ok_store and store then
+      local prov = store.data().providers[M.id]
+      if prov and type(prov.apiKey) == "string" and prov.apiKey ~= "" then
+        api_key = prov.apiKey
+      end
+    end
+  end
+  return openai_list.fetch(M.baseUrl, api_key)
+end
+
+function M.find_curated(bare_id)
+  if type(bare_id) ~= "string" then return nil end
+  for _, m in ipairs(M.models) do
+    if m.id == bare_id then return m end
+  end
+  return nil
+end
+
+return M

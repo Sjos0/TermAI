@@ -1,10 +1,70 @@
 -- add.lua — Adiciona um modelo a um provedor existente, com validação pós-adição.
+-- Tenta lista remota (/v1/models) para qualquer provider OpenAI-compatible
+-- (built-in com fetch_remote_models ou custom com baseUrl no store).
+-- Falha remota → fluxo manual; nunca quebra o fluxo.
 local core       = require("ui.core")
 local ui         = require("commands.models.ui")
 local validate    = require("models.validate")
 local add_remote  = require("commands.models.models.add_remote")
+local openai_list = require("providers.openai_models_list")
+local store       = require("models.store")
 local c          = ui.c
 local M = {}
+
+-- Monta um proxy mínimo com fetch_remote_models + find_curated para
+-- providers que não têm módulo em providers/<id>.lua (custom) ou
+-- cujo módulo não expõe fetch_remote_models.
+local function synthetic_remote_mod(provider_id, base_url, api_key, curated_models)
+  local curated = curated_models or {}
+  return {
+    fetch_remote_models = function()
+      return openai_list.fetch(base_url, api_key)
+    end,
+    find_curated = function(bare_id)
+      if type(bare_id) ~= "string" then return nil end
+      for _, m in ipairs(curated) do
+        if m.id == bare_id then return m end
+      end
+      return nil
+    end,
+  }
+end
+
+local function resolve_provider_remote(provider_id)
+  -- 1) Módulo built-in com fetch_remote_models próprio
+  local ok_req, provider_mod = pcall(require, "providers." .. provider_id)
+  if ok_req and provider_mod and type(provider_mod.fetch_remote_models) == "function" then
+    return provider_mod
+  end
+
+  -- 2) Fallback genérico: baseUrl + key do store (built-in sem fetch ou custom)
+  local prov = store.data().providers[provider_id]
+  if not prov or type(prov.baseUrl) ~= "string" or prov.baseUrl == "" then
+    return nil
+  end
+
+  -- Só tenta /models em APIs OpenAI-compatible (ou ausente = assume openai)
+  local api = prov.api or "openai-completions"
+  if api ~= "openai-completions" and api ~= "openai" then
+    return nil
+  end
+
+  local api_key = prov.apiKey
+  if (not api_key or api_key == "") and type(prov.apiKeys) == "table" then
+    local idx = tonumber(prov.activeKeyIndex) or 1
+    local item = prov.apiKeys[idx]
+    if type(item) == "table" then api_key = item.key
+    elseif type(item) == "string" then api_key = item end
+  end
+
+  local curated = {}
+  if ok_req and provider_mod and type(provider_mod.models) == "table" then
+    curated = provider_mod.models
+  end
+
+  return synthetic_remote_mod(provider_id, prov.baseUrl, api_key, curated)
+end
+
 local function add(models_mod)
   local providers = models_mod.list_providers()
   if #providers == 0 then
@@ -27,14 +87,14 @@ local function add(models_mod)
   end
   local provider_id = providers[idx].id
 
-  -- ── Tenta fluxo assistido (lista remota) se o provider suportar ───────
+  -- ── Tenta fluxo assistido (lista remota) ───────────────────────────────
   local model_data
-  local ok_req, provider_mod = pcall(require, "providers." .. provider_id)
-  if ok_req and provider_mod and provider_mod.fetch_remote_models then
+  local provider_mod = resolve_provider_remote(provider_id)
+  if provider_mod then
     local picked = add_remote.pick(provider_mod, provider_id)
     if picked == false then return end     -- cancelado pelo usuário
     if picked then model_data = picked end -- escolhido da lista remota
-    -- picked == nil -> cai no fluxo manual abaixo ("Outro" ou fetch falhou)
+    -- picked == nil -> cai no fluxo manual ("Outro" ou fetch falhou)
   end
 
   -- ── Fluxo manual (padrão original) ────────────────────────────────────
