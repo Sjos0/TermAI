@@ -3,7 +3,7 @@ local response = require("agent.gateway.http.response")
 local limits = require("agent.gateway.http.limits")
 
 local function event_cursor(event)
-  return tostring(event.generation or "") .. ":" .. tostring(event.sequence or "")
+  return event.cursor or event.eventId
 end
 
 local function send_sse(conn, json, event_name, data, cursor)

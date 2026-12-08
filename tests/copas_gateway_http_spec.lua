@@ -22,7 +22,17 @@ local facade = {
   snapshot = function(id)
     return { currentSession = { id = id or "session-a" }, eventCursor = "generation:0" }
   end,
-  events_since = function() return { events = {}, cursor = "generation:0" } end,
+  events_since = function(cursor)
+    assert(cursor == "generation:0", "reconnect cursor is passed unchanged to the runtime")
+    return {
+      events = {{
+        cursor = "generation:1", eventId = "generation:1", sequence = 1,
+        sessionId = "session-a", runId = "run-1", type = "message.delta",
+        payload = { delta = "replayed" },
+      }},
+      cursor = "generation:1",
+    }
+  end,
   subscribe = function() return 7 end,
   unsubscribe = function() calls.unsubscribe = calls.unsubscribe + 1; return true end,
   start_turn = function(_, message, opts)
@@ -116,8 +126,17 @@ copas.addthread(function()
   assert(events:match("^HTTP/1%.1 200"), "SSE endpoint opens")
   assert(events:find("text/event-stream", 1, true), "SSE content type is set")
   assert(events:find("event: snapshot", 1, true), "new clients receive an initial snapshot")
+
+  local resumed = request("GET /api/v1/events?sessionId=session-a HTTP/1.1\r\nHost: localhost\r\n"
+    .. "Authorization: Bearer " .. string.rep("a", 64) .. "\r\n"
+    .. "Last-Event-ID: generation:0\r\nConnection: close\r\n\r\n")
+  assert(resumed:match("^HTTP/1%.1 200"), "SSE reconnect accepts the last event cursor")
+  assert(resumed:find("id: generation:1\n", 1, true), "replayed event keeps the runtime cursor")
+  assert(resumed:find("event: message.delta", 1, true), "reconnect replays events after the cursor")
+  assert(not resumed:find("id: :1\n", 1, true), "replay never emits a malformed empty-generation cursor")
+
   assert(calls.turn == 1, "run endpoint dispatches exactly one runtime turn")
-  assert(calls.unsubscribe == 1, "SSE subscriptions are released on disconnect")
+  assert(calls.unsubscribe == 2, "SSE subscriptions are released after each disconnect")
 
   local invalid_pair_body = json.encode({ code = "000000" })
   for _ = 1, 4 do
