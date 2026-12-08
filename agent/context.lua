@@ -128,6 +128,7 @@ function M.build(opts)
     workspace       = opts.workspace or ws,
     compaction      = compaction,
     agent_id        = agent_id,
+    session_id      = session.current(),
     disabled_tools  = disabled_set,
     is_subagent     = opts.is_subagent == true,
     run_id          = opts.run_id,

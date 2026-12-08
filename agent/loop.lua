@@ -15,7 +15,8 @@ local M = {}
 
 local function rodar_turno(ctx, input, role, max_iter)
   require("tools.subagents").bind(ctx)
-  local quiet = ctx.is_subagent == true -- clone: sem spinner nem aviso de limite na TUI
+  local quiet = ctx.is_subagent == true or ctx.gateway_headless == true
+  -- Headless: sem spinner, avisos interativos ou renderização de TUI.
   local cur_text   = input
   local cur_role   = role or "user"
   local iter       = 0
@@ -37,6 +38,7 @@ local function rodar_turno(ctx, input, role, max_iter)
   cur_text, spinner_started = system_messages.prepare_user_turn(ctx, cur_text, cur_role)
 
   while iter < limit do
+    if ctx.cancel_requested then return "[CANCELLED]", elapsed, false, false, false, last_reasoning end
     require("tools.subagents").on_boundary(ctx)
     if not spinner_started and not quiet and not ui.is_running() then ui.start_thinking() end
     spinner_started = false
@@ -48,6 +50,7 @@ local function rodar_turno(ctx, input, role, max_iter)
     local regiao = require("ui.spinner.rotulo").regiao_ativa()
     elapsed = elapsed + ((quiet or regiao) and 0 or ui.stop_thinking())
     if done_flag ~= nil then stream_complete = done_flag end
+    if ctx.cancel_requested then return tostring(resp or ""), elapsed, false, false, false, last_reasoning end
     do -- diagnóstico: uma linha por resposta do modelo (tool calls, tamanho, origem)
       local n = tool_calls and #tool_calls or 0
       local first = n > 0 and tool_calls[1] or nil
@@ -65,6 +68,9 @@ local function rodar_turno(ctx, input, role, max_iter)
       local result = json_path.handle(
         ctx, resp, tool_calls, stream_complete, elapsed, last_reasoning
       )
+      if ctx.cancel_requested then
+        return tostring(resp or ""), elapsed, false, false, false, last_reasoning
+      end
       if result.action == "return" then
         return result.resp, result.elapsed, result.flush_done,
                result.is_overflow, result.stream_complete, result.last_reasoning
@@ -81,6 +87,9 @@ local function rodar_turno(ctx, input, role, max_iter)
         ctx, resp, reasoning, stream_complete, elapsed,
         vazio_count, MAX_VAZIO_RETRIES
       )
+      if ctx.cancel_requested then
+        return tostring(resp or ""), elapsed, false, false, false, last_reasoning
+      end
       if result.action == "return" then
         return result.resp, result.elapsed, result.flush_done,
                result.is_overflow, result.stream_complete, result.last_reasoning
@@ -107,7 +116,7 @@ function M.rodar(ctx, input, role, max_iter)
   local ok, r = pcall(function()
     return table.pack(rodar_turno(ctx, input, role, max_iter))
   end)
-  if not (ctx and ctx.is_subagent == true) then
+  if not (ctx and (ctx.is_subagent == true or ctx.gateway_headless == true)) then
     local rot = require("ui.spinner.rotulo")
     -- Sem região: stop_thinking já rodou por request; ainda assim garante kill final.
     -- Com região: acumula o tempo total do turno aqui.
@@ -120,7 +129,12 @@ function M.rodar(ctx, input, role, max_iter)
   end
   if not ok then
     local msg = tostring(r):gsub("\n", " ")
-    if ui.show_api_error then
+    if ctx and ctx.gateway_headless then
+      local ok, logger = pcall(require, "diag.log")
+      if ok and type(logger.error) == "function" then
+        pcall(logger.error, "gateway_turn_error", { run_id = ctx.run_id })
+      end
+    elseif ui.show_api_error then
       ui.show_api_error("Erro no turno: " .. msg)
     else
       local core = require("ui.core")

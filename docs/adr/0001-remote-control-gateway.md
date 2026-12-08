@@ -1,6 +1,6 @@
 # ADR-0001: Remote Control Gateway — runtime boundary and operating model
 
-- **Status:** Proposed; maintainer review is required before implementation. The decisions below define the recommended P0 direction; implementation details listed as gates remain open.
+- **Status:** Accepted — maintainer approval explicitly confirmed by the repository owner on 2026-12-08. The P0 direction is approved; implementation gates below remain required before the Gateway is considered complete.
 - **Date:** 2026-12-07
 - **Issue:** [#386 — Remote Control Gateway](https://github.com/Sjos0/TermAI/issues/386)
 - **Decision owners:** TermAI maintainers
@@ -17,7 +17,7 @@ The current repository is a demand-driven CLI/TUI, not a resident server:
 - `agent/hooks/approval_backend.lua` and `ui.set_sink` are process-global mutable backend/sink registrations. They are not, by themselves, safe per-device or per-session routing primitives.
 - `session/manager/state.lua` holds process-local singleton state (`_current`, `_index`, `_config`). Session operations implicitly use the current session.
 - `docs/session-storage-journal.md` documents append-only per-writer shards, immutable snapshots and deterministic replay for concurrent process writes. This protects storage writes; it does **not** provide a runtime turn scheduler, per-session context isolation, or event fan-out.
-- The repository contains no currently available Lua socket/event-loop module among `socket`, `cqueues`, `luv`, `copas` or `http.server` in the inspected Lua 5.4 environment. A production HTTP listener therefore needs an explicit, tested runtime/dependency decision; this ADR does not pretend one is already present.
+- The initial Lua 5.4 environment did not include Copas. LuaSocket and LuaSec are available as optional dependencies, but a cooperative server dispatcher must be declared and installed explicitly for Gateway mode.
 - Telegram's `allowed_chat_ids` is a channel-specific allowlist. It is not a reusable device identity, pairing, token lifecycle or session-scoped authorization system.
 
 These observations were taken from the checked-out `main` at `50f4680` (v1.42.3), then verified against the source files named above. They are not claims that every deployment has identical optional packages installed.
@@ -63,7 +63,7 @@ Use **HTTPS/JSON for commands and queries, plus Server-Sent Events (SSE) for ser
 - HTTP and SSE share the same authentication, authorization, rate limits and protocol version.
 - WebSocket is deferred unless measured requirements demonstrate a need that SSE + HTTP cannot meet.
 
-This is a protocol decision, **not** approval to add an arbitrary networking package. The server must run in the selected Lua 5.4 process so it can share the runtime facade and scheduler. Before implementation, select and test a maintained Lua server implementation that works in the supported host environments. The inspected base Lua 5.4 environment has no socket server module available; fail closed if the listener cannot be created. Do not silently shell out to an untracked service or add an undeclared platform-only dependency.
+This is a protocol decision, **not** approval to add an arbitrary networking package. The selected implementation is Copas 4.12.0 as the cooperative dispatcher, using LuaSocket for TCP and LuaSec for TLS; luaossl supplies secure random bytes and SHA-256. The listener runs in the selected Lua 5.4 process and shares the runtime facade and scheduler. The live TCP integration contract is exercised by `tests/copas_gateway_http_spec.lua`. Copas/LuaSocket/LuaSec/luaossl are optional dependencies required only for explicit Gateway mode; fail closed if any required module or listener cannot be created. Do not shell out to an untracked service.
 
 ### 4. Event identity, ordering and recovery
 
@@ -112,8 +112,21 @@ This is a protocol decision, **not** approval to add an arbitrary networking pac
 
 ## Explicitly deferred
 
-- A concrete Lua socket/server dependency or auxiliary runtime implementation.
+- An alternate transport/server implementation; Copas is the selected P0 dispatcher.
 - Exact CLI flags, configuration keys, storage schema and endpoint field names.
 - Multiple simultaneously active sessions/runs before explicit context isolation is implemented.
 - WebSocket, public internet exposure, automatic daemon installation and remote arbitrary configuration.
 - Full P1/P2 models, tools, subagents, automations and administrative surfaces.
+
+
+## Maintainer acceptance and implementation record
+
+The repository owner explicitly accepted this ADR in the implementation conversation on
+2026-12-08. The first transport slice now lives in `agent/gateway/http_server.lua` and
+uses Copas 4.12.0. It includes bounded HTTP/1.1 parsing, bearer-token scopes, pairing
+exchange, HTTP/JSON runtime routes and SSE replay/snapshot delivery. The initial live TCP
+integration tests pass with Copas 4.12.0 on Lua 5.4.
+
+This does not close all implementation gates. Cursor-expiry/replay edge cases, duplicate
+suppression, client-disconnect independence, TUI/runtime ownership, approval single-use,
+Termux validation and deployment lifecycle still require dedicated contract coverage.

@@ -60,3 +60,34 @@ jobs:
 
       - name: Verificar ACL real do diretório de sessões
         run: lua tests/issue_383_windows_acl_spec.lua
+
+  gateway-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Lua 5.4 e dependências nativas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.4 liblua5.4-dev luarocks libssl-dev openssl
+
+      - name: Instalar dependências opcionais do Gateway
+        run: |
+          sudo luarocks --lua-version=5.4 install copas 4.12.0-1
+          sudo luarocks --lua-version=5.4 install luasec
+          sudo luarocks --lua-version=5.4 install luaossl
+
+      - name: Validar integração HTTP/SSE e runtime cooperativo
+        run: |
+          lua5.4 tests/gateway_crypto_spec.lua
+          lua5.4 tests/copas_gateway_http_spec.lua
+          lua5.4 tests/copas_gateway_tls_spec.lua
+          lua5.4 tests/copas_gateway_cancel_spec.lua
+          lua5.4 tests/gateway_pairing_spec.lua
+          lua5.4 tests/gateway_http_options_spec.lua
+          lua5.4 tests/runtime_facade_start_turn_spec.lua
+          lua5.4 tests/gateway_store_spec.lua
+          lua5.4 tests/gateway_approval_spec.lua
+          lua5.4 tests/gateway_permission_policy_spec.lua
+          lua5.4 tests/runtime_events_spec.lua
+          lua5.4 tests/runtime_scheduler_spec.lua

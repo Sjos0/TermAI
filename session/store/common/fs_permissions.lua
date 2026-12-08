@@ -35,4 +35,29 @@ function M.apply(path, separator, shell_quote)
   return true
 end
 
+
+-- Apply owner-only file permissions to persisted credentials and journals.
+function M.apply_file(path, separator, shell_quote)
+  if separator == "\\" then
+    local reset = "icacls " .. shell_quote(path) .. " /reset >nul 2>nul"
+    local reset_ok, reset_reason, reset_code = os.execute(reset)
+    if not command_succeeded(reset_ok, reset_reason, reset_code) then
+      return failure("icacls file /reset", reset_ok, reset_reason, reset_code)
+    end
+    local acl = "icacls " .. shell_quote(path) .. " /inheritance:r /grant:r "
+      .. shell_quote((os.getenv("USERNAME") or "") .. ":F") .. " >nul 2>nul"
+    local acl_ok, acl_reason, acl_code = os.execute(acl)
+    if not command_succeeded(acl_ok, acl_reason, acl_code) then
+      return failure("icacls file ACL", acl_ok, acl_reason, acl_code)
+    end
+    return true
+  end
+  local command = "chmod 600 " .. shell_quote(path) .. " >/dev/null 2>&1"
+  local ok, reason, code = os.execute(command)
+  if not command_succeeded(ok, reason, code) then
+    return failure("chmod 600", ok, reason, code)
+  end
+  return true
+end
+
 return M

@@ -1,0 +1,15 @@
+package.path = "./?.lua;./?/init.lua;./lib/?.lua;" .. package.path
+local errors = require("agent.api.request_stream.error_log")
+assert(errors.should_retry("temporarily unavailable", "", 503) == true,
+  "server errors should retry")
+local retry_429 = errors.should_retry("rate limited", "", 429)
+assert(retry_429 == true, "rate limits should retry")
+local retry_401 = errors.should_retry("unauthorized", "", 401)
+assert(retry_401 == false, "authentication errors should not retry")
+local retry_410 = errors.should_retry("model removed", "", 410)
+assert(retry_410 == false, "gone responses should not retry")
+local retry_302 = errors.should_retry("redirect", "", 302)
+assert(retry_302 == false, "redirects are not followed or retried")
+local retry_tls = errors.should_retry("tls_verification_failed", "", nil)
+assert(retry_tls == false, "TLS verification failures fail closed without retry")
+print("error_log_spec: OK")
