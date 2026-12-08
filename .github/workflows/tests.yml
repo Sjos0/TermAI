@@ -88,6 +88,7 @@ jobs:
           lua5.4 tests/runtime_facade_start_turn_spec.lua
           lua5.4 tests/gateway_store_spec.lua
           lua5.4 tests/gateway_approval_spec.lua
+          lua5.4 tests/gateway_approval_backend_lifecycle_spec.lua
           lua5.4 tests/gateway_permission_policy_spec.lua
           lua5.4 tests/runtime_events_spec.lua
           lua5.4 tests/runtime_scheduler_spec.lua

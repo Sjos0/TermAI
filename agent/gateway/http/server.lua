@@ -90,7 +90,20 @@ function M.start(opts)
   io.write(string.format("[GATEWAY] Listening on %s:%d%s\n",
     host, port, tls and " (TLS)" or " (loopback only)"))
   io.flush()
+
+  local approval_registry = require("agent.hooks.approval_backend")
+  local previous_backends = approval_registry.snapshot()
+  local gateway_backends = approvals.backends()
+  if type(gateway_backends.tool) ~= "function" or type(gateway_backends.bash) ~= "function" then
+    pcall(copas.removeserver, listener)
+    pcall(listener.close, listener)
+    return nil, { code = "gateway_approval_backend_unavailable" }
+  end
+  approval_registry.set_tool_backend(gateway_backends.tool)
+  approval_registry.set_bash_backend(gateway_backends.bash)
+
   local success, loop_error = pcall(copas.loop)
+  approval_registry.restore(previous_backends)
   state.running = false
   local active = runtime.active_run()
   if active then pcall(runtime.cancel, active.runId) end
