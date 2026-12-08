@@ -10,16 +10,17 @@ local M = {}
 
 -- Verifica permissões para uma chamada de ferramenta/comando
 -- Retorna: { allowed = boolean, reason = string, failed_sub = string|nil }
-function M.check(tool_name, command)
+function M.check(tool_name, command, opts)
+  local force_approval = opts and opts.force_approval == true
   local current_mode = mode.get()
 
   -- 1. Se o modo for bypass, tudo é auto-aprovado
-  if current_mode == "bypass" then
+  if current_mode == "bypass" and not force_approval then
     return { allowed = true, reason = "Bypass de permissões ativo" }
   end
 
   -- 2. Se o modo for acceptEdits, auto-aceitamos edições/leituras, mas não Exec (bash)
-  if current_mode == "acceptedits" then
+  if current_mode == "acceptedits" and not force_approval then
     if tool_name ~= "Exec" then
       return { allowed = true, reason = "Modo acceptEdits auto-aprovou ferramenta não-bash" }
     end
@@ -51,7 +52,8 @@ function M.check(tool_name, command)
     sessions_spawn = true, subagents_list = true,
     subagents_info = true, subagents_log = true, subagents_wait = true, subagents_send = true, subagents_steer = true,
   }
-  if INTERNAL_AUTO[tool_name] then
+  local REMOTE_APPROVAL = { sessions_spawn = true, subagents_send = true, subagents_steer = true }
+  if INTERNAL_AUTO[tool_name] and not (force_approval and REMOTE_APPROVAL[tool_name]) then
     return { allowed = true, reason = "tool interna de subagentes" }
   end
 

@@ -1,0 +1,88 @@
+package.path = "./?.lua;./?/init.lua;./lib/?.lua;" .. package.path
+local ok, copas = pcall(require, "copas")
+local socket_ok, socket = pcall(require, "socket")
+local ssl_ok = pcall(require, "ssl")
+if not ok or not socket_ok or not ssl_ok then
+  print("copas_http_spec: SKIP (optional Gateway dependencies unavailable)")
+  return
+end
+local client = require("agent.api.copas_http")
+local function read_request(raw)
+  local conn = copas.wrap(raw)
+  local line = conn:receive("*l")
+  repeat local header = conn:receive("*l") until not header or header == ""
+  return conn, line
+end
+
+local server = assert(socket.bind("127.0.0.1", 0))
+local _, port = server:getsockname()
+local completed, order = 0, {}
+copas.addserver(server, function(raw)
+  local conn, line = read_request(raw)
+  if line and line:find("/slow", 1, true) then copas.sleep(0.2) end
+  pcall(conn.send, conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+  conn:close()
+end)
+local function plain_request(path, label)
+  copas.addthread(function()
+    local response = assert(client.request("http://127.0.0.1:" .. port .. path, {}, nil))
+    assert(response.status == 200 and response.body == "ok", "HTTP response mismatch")
+    order[#order + 1], completed = label, completed + 1
+  end)
+end
+plain_request("/slow", "slow")
+plain_request("/fast", "fast")
+while completed < 2 do copas.step() end
+server:close()
+assert(order[1] == "fast" and order[2] == "slow", "HTTP client must yield to concurrent requests")
+
+local fake_cert = {
+  extensions = function()
+    return { ["2.5.29.17"] = { iPAddress = { "127.0.0.2" } } }
+  end,
+}
+assert(client.hostname_matches(fake_cert, "127.0.0.2"), "matching IP SAN is accepted")
+assert(not client.hostname_matches(fake_cert, "127.0.0.1"), "mismatched IP SAN is rejected")
+
+local tmp_base = os.tmpname()
+os.remove(tmp_base)
+local key_path, cert_path = tmp_base .. ".key", tmp_base .. ".crt"
+local redirect = package.config:sub(1, 1) == "\\" and ">NUL 2>&1" or ">/dev/null 2>&1"
+local cert_cmd = string.format(
+  "openssl req -x509 -newkey rsa:2048 -nodes -keyout %q -out %q -days 2 -subj %q -addext %q -addext %q -addext %q %s",
+  key_path, cert_path, "/CN=TermAI Gateway Test", "basicConstraints=critical,CA:TRUE",
+  "keyUsage=critical,digitalSignature,keyCertSign,cRLSign", "subjectAltName=IP:127.0.0.2", redirect)
+local generated = os.execute(cert_cmd)
+if generated ~= true and generated ~= 0 then
+  print("copas_http_spec: TLS socket subtest skipped (OpenSSL CLI unavailable)")
+  print("copas_http_spec: OK")
+  return
+end
+local tls_server = assert(socket.bind("0.0.0.0", 0))
+local _, tls_port = tls_server:getsockname()
+local tls_params = {
+  mode = "server", protocol = "any", key = key_path, certificate = cert_path,
+  options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1", "no_tlsv1_1" },
+}
+copas.addserver(tls_server, copas.handler(function(raw)
+  local conn = copas.wrap(raw)
+  conn:receive("*l")
+  repeat local header = conn:receive("*l") until not header or header == ""
+  pcall(conn.send, conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+  conn:close()
+end, tls_params))
+local tls_done = false
+copas.addthread(function()
+  local trusted = assert(client.request("https://127.0.0.2:" .. tls_port .. "/", {}, nil,
+    { cafile = cert_path }))
+  assert(trusted.status == 200 and trusted.body == "ok", "trusted TLS endpoint must pass")
+  local rejected, err = client.request("https://127.0.0.1:" .. tls_port .. "/", {}, nil,
+    { cafile = cert_path })
+  assert(rejected == nil and err.code == "tls_verification_failed",
+    "hostname mismatch must fail closed")
+  tls_done = true
+  tls_server:close()
+end)
+while not tls_done do copas.step() end
+os.remove(key_path); os.remove(cert_path)
+print("copas_http_spec: OK")
