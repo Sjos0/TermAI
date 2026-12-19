@@ -8,35 +8,36 @@ if not ok or not socket_ok or not ssl_ok then
 end
 local client = require("agent.api.copas_http")
 local tls = require("agent.api.copas_http.tls")
+local ca_store = require("agent.api.copas_http.tls.ca_store")
 
 -- CA discovery honors explicit configuration, then standard environment variables.
-local env_cafile, env_capath = tls.resolve_ca({}, {
+local env_cafile, env_capath = ca_store.resolve({}, {
   SSL_CERT_FILE = "/configured/ca-bundle.pem",
   SSL_CERT_DIR = "/configured/ca-directory",
 }, function() return false end)
 assert(env_cafile == "/configured/ca-bundle.pem", "SSL_CERT_FILE must be honored")
 assert(env_capath == "/configured/ca-directory", "SSL_CERT_DIR must be honored")
-local bundle_fallback = tls.resolve_ca({}, {
+local bundle_fallback = ca_store.resolve({}, {
   SSL_CERT_FILE = "", CURL_CA_BUNDLE = "/configured/curl-ca.pem",
 }, function() return false end)
 assert(bundle_fallback == "/configured/curl-ca.pem",
   "an empty SSL_CERT_FILE must not hide another configured CA bundle")
-local requests_bundle = tls.resolve_ca({}, {
+local requests_bundle = ca_store.resolve({}, {
   REQUESTS_CA_BUNDLE = "/configured/requests-ca.pem",
 }, function() return false end)
 assert(requests_bundle == "/configured/requests-ca.pem",
   "REQUESTS_CA_BUNDLE must be honored as a CA-file override")
-local explicit_cafile, explicit_capath = tls.resolve_ca({
+local explicit_cafile, explicit_capath = ca_store.resolve({
   cafile = "/explicit/ca.pem", capath = "/explicit/certs",
 }, {
   SSL_CERT_FILE = "/environment/ca.pem", SSL_CERT_DIR = "/environment/certs",
 }, function() return false end)
 assert(explicit_cafile == "/explicit/ca.pem" and explicit_capath == "/explicit/certs",
   "per-request CA configuration must override environment")
-local discovered_cafile = tls.resolve_ca({}, {}, function() return true end)
+local discovered_cafile = ca_store.resolve({}, {}, function() return true end)
 assert(type(discovered_cafile) == "string" and discovered_cafile ~= "",
   "a readable platform CA bundle must be discovered")
-local missing_cafile, missing_capath = tls.resolve_ca({}, {}, function() return false end)
+local missing_cafile, missing_capath = ca_store.resolve({}, {}, function() return false end)
 assert(missing_cafile == nil and missing_capath == nil,
   "missing trust store must not be replaced with an insecure configuration")
 local function read_request(raw)
@@ -116,6 +117,34 @@ copas.addthread(function()
     { cafile = cert_path })
   assert(rejected == nil and err.code == "tls_verification_failed",
     "hostname mismatch must fail closed")
+
+  -- Exercise LuaSec's real OpenSSL hashed-directory lookup, not only option forwarding.
+  local ca_dir = tmp_base .. ".capath"
+  local mkdir_cmd = package.config:sub(1, 1) == "\\"
+    and string.format("mkdir %q >NUL 2>&1", ca_dir)
+    or string.format("mkdir -p %q >/dev/null 2>&1", ca_dir)
+  local made_dir = os.execute(mkdir_cmd)
+  assert(made_dir == true or made_dir == 0, "CA directory must be created")
+  local source = assert(io.open(cert_path, "rb"))
+  local pem = source:read("*a"); source:close()
+  local ca_file = assert(io.open(ca_dir .. "/root-ca.pem", "wb"))
+  assert(ca_file:write(pem)); ca_file:close()
+  local rehash_cmd = string.format("openssl rehash %q %s", ca_dir, redirect)
+  local rehashed = os.execute(rehash_cmd)
+  assert(rehashed == true or rehashed == 0, "OpenSSL must hash the CA directory")
+  local directory_trusted = assert(client.request(
+    "https://127.0.0.2:" .. tls_port .. "/", {}, nil, { capath = ca_dir }))
+  assert(directory_trusted.status == 200 and directory_trusted.body == "ok",
+    "a hashed capath must establish a trusted TLS handshake")
+  local invalid_capath, invalid_capath_err = client.request(
+    "https://127.0.0.2:" .. tls_port .. "/", {}, nil,
+    { capath = ca_dir .. ".missing" })
+  assert(invalid_capath == nil and invalid_capath_err.code == "tls_verification_failed",
+    "an invalid explicit capath must fail closed")
+  os.remove(ca_dir .. "/root-ca.pem")
+  os.execute(package.config:sub(1, 1) == "\\"
+    and string.format("rmdir /S /Q %q >NUL 2>&1", ca_dir)
+    or string.format("rm -rf %q >/dev/null 2>&1", ca_dir))
   tls_done = true
   tls_server:close()
 end)
