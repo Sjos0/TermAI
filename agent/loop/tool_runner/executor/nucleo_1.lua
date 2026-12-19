@@ -11,12 +11,14 @@ return function(M)
       if ctx.run_id then require("tools.subagents.events").append(ctx.run_id, "tool", disp) end
       return subagent_ui.child_start(disp)
     end
+    if ctx and ctx.gateway_headless then return end
     return ui.tool_start(disp)
   end
 
 
   local function ui_end(ctx, disp, out, ok)
     if ctx and ctx.is_subagent then return subagent_ui.child_end() end
+    if ctx and ctx.gateway_headless then return end
     return ui.tool_end(disp, out, ok)
   end
 

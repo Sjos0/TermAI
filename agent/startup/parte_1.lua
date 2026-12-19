@@ -1,8 +1,12 @@
--- agent/startup/parte_1.lua — exporta: run.
+-- agent/startup/parte_1.lua — exporta: run, load_context.
 local resultado = require("lib.result")
 
 return function(M, N)
   local ui, session, api, core, c, rr, classif, tcm, REPLAY_N = N.ui, N.session, N.api, N.core, N.c, N.rr, N.classif, N.tcm, N.REPLAY_N
+
+  function M.load_context(ctx, history, rebuild_system)
+    return N.history_loader.load(ctx, history, rebuild_system)
+  end
 
   function M.run(ctx, reset_info)
     io.write(c.cls .. "\27[3J")
@@ -13,43 +17,7 @@ return function(M, N)
         .. reset_info.from .. " → " .. reset_info.to .. "\27[0m\n\n")
       io.flush()
     end
-    local _history = session.load_history()
-    -- v2: restaura tool_calls e tool_call_id — contexto correto para a API.
-    -- Antes, esses campos eram descartados, deixando role="tool" sem tool_call_id
-    -- e assistant messages sem tool_calls (contexto inválido per protocolo OpenAI).
-    -- v5: reconstrói e expande os metadados dos pasted_texts na memória do agente usando o regex seguro
-    for _, msg in ipairs(_history) do
-      local content = msg.content or ""
-      if msg.pasted_texts then
-        for idx, raw_text in pairs(msg.pasted_texts) do
-          -- Escapa o caractere % duplicando-o para evitar erro de sintaxe no gsub do Lua
-          local safe_text = raw_text:gsub("%%", "%%%%")
-          content = content:gsub("%[pasted_text#" .. idx .. "[^%]]*%]", safe_text)
-        end
-      end
-      local e = { role = msg.role, content = content }
-      if msg.tool_calls   then e.tool_calls   = msg.tool_calls   end
-      if msg.tool_call_id then e.tool_call_id = msg.tool_call_id end
-      ctx.msgs[#ctx.msgs + 1] = e
-    end
-    -- REQ-5: restaura Workspace Attention cumulativo da última compactação
-    if _history._session_files then
-      ctx.session_files = _history._session_files
-    end
-      if #_history > 0 then
-        local st, st_fresh = session.load_session_tokens()
-        if st > 0 and st_fresh then
-          -- T6: valor fresco do provider — confiável, usa direto
-          ctx.tokens = st
-        elseif st > 0 then
-          -- T6: valor não fresco (fallback) — compara com estimativa, usa o maior
-          local estimated = api.estimate_tokens(ctx.msgs)
-          ctx.tokens = st > estimated and st or estimated
-        else
-          -- T6: nenhum valor salvo — usa estimativa
-          ctx.tokens = api.estimate_tokens(ctx.msgs)
-        end
-      end
+    local _history = M.load_context(ctx)
     if #_history == 0 then return end
     local total     = #_history
     local start_idx = math.max(1, total - REPLAY_N + 1)

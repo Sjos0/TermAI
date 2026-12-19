@@ -1,5 +1,14 @@
 -- agent/loop/tool_runner/executor/nucleo_2.lua — helpers internos: executar_individual.
 local resultado = require("lib.result")
+local events = require("agent.runtime.events")
+
+local function emit(ctx, event_type, tc, fields)
+  if not ctx or not ctx.run_id then return end
+  local payload = fields or {}
+  payload.toolCallId = tc and tc.id or nil
+  payload.toolName = tc and tc.name or nil
+  events.publish(event_type, ctx.session_id, ctx.run_id, payload)
+end
 
 return function(M)
   local P = require("agent.loop.tool_runner.executor.nucleo_1")(M)
@@ -8,6 +17,7 @@ return function(M)
 
 
   local function executar_individual(ctx, tc)
+    emit(ctx, "tool.call", tc)
     local result
     if not tc.name or tc.name == "" or not tools_mod.registry[tc.name] then
       local bad  = tostring(tc.name or "")
@@ -19,6 +29,7 @@ return function(M)
       result = "[FAIL] Ferramenta '" .. bad .. "' não existe. Disponíveis: "
              .. table.concat(avail, ", ")
       ui_end(ctx, disp, result, false)
+      emit(ctx, "tool.denied", tc, { errorCode = "unknown_tool" })
     else
       local json_ok, args_str = pcall(json.encode, tc.args or {})
       local tc_sig = tc.name .. ":" .. (json_ok and args_str or "")
@@ -30,6 +41,7 @@ return function(M)
                .. ") com os mesmos argumentos exatos já foi executada na iteração anterior. "
                .. "Se você precisa verificar o resultado ou realizar outro ajuste, prossiga de outra forma."
         ui_end(ctx, display_str, result, false)
+        emit(ctx, "tool.blocked", tc, { errorCode = "redundant_write" })
       else
         ctx.last_tool_sig = tc_sig
         local display_str = display.tc_display(tc)
@@ -43,6 +55,7 @@ return function(M)
           ui_start(ctx, display_str)
           result = "[FAIL] [PERMISSÃO NEGADA] " .. (reason or "Ferramenta bloqueada.")
           ui_end(ctx, display_str, result, false)
+          emit(ctx, "tool.denied", tc, { errorCode = "permission_denied" })
           ctx.msgs[#ctx.msgs + 1] = {
             role         = "tool",
             tool_call_id = tc.id,
@@ -56,6 +69,7 @@ return function(M)
 
         ui_start(ctx, display_str)
 
+        emit(ctx, "tool.started", tc)
         local start_t = get_wall_time()
         -- Issue #32 / #49: defesa em profundidade — schema já filtra, mas se
         -- tool_call desativada chegar (alucinação / histórico), recusar aqui.
@@ -77,6 +91,11 @@ return function(M)
         end
 
         local success = resultado.sucesso(result)
+        emit(ctx, "tool.completed", tc, {
+          status = last_app == "CANCELLED" and "cancelled" or (success and "succeeded" or "failed"),
+          success = success, elapsedMs = elapsed_ms, outputBytes = #tostring(result or ""),
+          approvalType = last_app,
+        })
         ui_end(ctx, display_str, result, success)
 
         if not ctx.tool_cancelled then

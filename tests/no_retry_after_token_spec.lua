@@ -144,7 +144,7 @@ T(http_calls == 3, "B: retries ate max_retries=3 (got=" .. tostring(http_calls) 
 
 -- Complemento: código real não zera got_data
 local src = assert(io.open("agent/api/request_stream/streamer/parte_1.lua", "r")):read("*a")
-T(not src:find("got_data = false"), "codigo real sem got_data = false")
+T(src:find("if result.got_data then", 1, true) ~= nil, "codigo preserva dados parciais antes de retry")
 
 io.popen = real_popen
 os.execute = real_execute

@@ -19,5 +19,6 @@ return function(M)
   N.classif = classif
   N.tcm = tcm
   N.REPLAY_N = REPLAY_N
+  N.history_loader = require("agent.startup.history_loader")
   return N
 end

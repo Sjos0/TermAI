@@ -29,9 +29,11 @@ end
 function M._pre_tool_use(tool_name, tool_arg)
   local config_mod = require("config")
   local cfg = config_mod.load()
+  local active_run = require("agent.runtime").active_run()
+  local gateway_run = active_run and active_run.source == "gateway"
 
   local perms = require("tools.exec.permissions")
-  if (cfg.hooks and cfg.hooks.yolo_mode) or perms.get_mode() == "bypass" then
+  if not gateway_run and ((cfg.hooks and cfg.hooks.yolo_mode) or perms.get_mode() == "bypass") then
     return true, nil
   end
 
@@ -52,7 +54,7 @@ function M._pre_tool_use(tool_name, tool_arg)
     end
   end
 
-  local check = perms.check(tool_name, tool_arg)
+  local check = perms.check(tool_name, tool_arg, { force_approval = gateway_run })
   if check.allowed then
     return true, nil
   end
@@ -62,11 +64,14 @@ function M._pre_tool_use(tool_name, tool_arg)
   end
 
   local ui = require("tools.exec.permissions_ui")
+  if gateway_run and not require("agent.hooks.approval_backend").tool_backend() then
+    return false, "Backend de aprovação remota indisponível; execução recusada."
+  end
   local choice, suggested_pattern = ui.show_dialog(tool_name, tool_arg, check.failed_sub, warnings, check.unknown_cmd)
 
   if choice == "once" then
     return true, nil
-  elseif choice == "always" then
+  elseif choice == "always" and not gateway_run then
     if tool_name == "Exec" and suggested_pattern ~= "" then
       perms.add_rule(suggested_pattern, "allow", true)
     else
@@ -75,7 +80,7 @@ function M._pre_tool_use(tool_name, tool_arg)
       compat_perms.set(tool_name, "always")
     end
     return true, nil
-  elseif choice == "block" then
+  elseif choice == "block" and not gateway_run then
     if tool_name == "Exec" and suggested_pattern ~= "" then
       perms.add_rule(suggested_pattern, "deny", true)
     else
@@ -85,6 +90,9 @@ function M._pre_tool_use(tool_name, tool_arg)
     end
     return false, "Bloqueado pelo usuário."
   else
+    if gateway_run then
+      return false, "Solicitação remota negada ou cancelada; nenhuma regra persistente foi alterada."
+    end
     local target = (tool_name == "Exec" and suggested_pattern ~= "") and suggested_pattern or tool_name
     local threshold_reached = perms.increment_denial(target)
     if threshold_reached then

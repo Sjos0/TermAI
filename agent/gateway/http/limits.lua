@@ -1,0 +1,11 @@
+-- Bounded resource limits for the HTTP/SSE transport.
+return {
+  MAX_REQUEST_LINE = 4096,
+  MAX_HEADER_BYTES = 16384,
+  MAX_HEADERS = 64,
+  MAX_BODY_BYTES = 1024 * 1024,
+  MAX_MESSAGE_BYTES = 65536,
+  MAX_SSE_BUFFER = 256,
+  MAX_CONNECTIONS = 64,
+  HEARTBEAT_SECONDS = 15,
+}

@@ -37,9 +37,18 @@ local function save_exchange(ctx, msgs_before, reasoning, original_input, fresh,
       local incomplete = is_last and m.role == "assistant" and stream_complete == false
       if not session.save_message(
         m.role, content, tok, skip, r, m.tool_calls, m.tool_call_id, p_texts, incomplete, m) then
-        io.write("\n\27[38;5;220m[WARN] Não foi possível salvar o histórico porque outra instância "
-          .. "está usando o arquivo. Mantenha o TermAI aberto e tente novamente após fechar a outra instância.\27[0m\n")
-        io.flush()
+        if ctx.gateway_headless then
+          local ok, logger = pcall(require, "diag.log")
+          if ok and type(logger.error) == "function" then
+            pcall(logger.error, "gateway_persistence_failed", {
+              session_id = ctx.session_id, run_id = ctx.run_id,
+            })
+          end
+        else
+          io.write("\n\27[38;5;220m[WARN] Não foi possível salvar o histórico porque outra instância "
+            .. "está usando o arquivo. Mantenha o TermAI aberto e tente novamente após fechar a outra instância.\27[0m\n")
+          io.flush()
+        end
         return false
       end
     end

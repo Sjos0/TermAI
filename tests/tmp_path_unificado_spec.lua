@@ -15,11 +15,12 @@ end
 local modelo = read("agent/harness/modelo.lua")
 local streamer = read("agent/api/request_stream/streamer/parte_1.lua")
 local utils_src = read("agent/api/utils.lua")
+local utils = require("agent.api.utils")
 T(not modelo:find("os.tmpname(", 1, true), "modelo.lua não chama os.tmpname()")
 T(streamer:find("TMPDIR", 1, true) ~= nil, "streamer usa TMPDIR no flag")
 T(not streamer:find('or "/tmp")', 1, true) or streamer:find("com.termux", 1, true) ~= nil,
   "streamer não cai só em /tmp cego (Termux fallback ou TMPDIR)")
-T(utils_src:find("make_tmp_path", 1, true) ~= nil, "utils expõe make_tmp_path")
+T(type(utils.make_tmp_path) == "function", "utils expõe make_tmp_path")
 T(not utils_src:find("os.tmpname(", 1, true), "utils.make_tmp_path não chama os.tmpname()")
 
 -- 2. Com TMPDIR gravável, caminho fica dentro dele
@@ -34,7 +35,6 @@ local old = os.getenv("TMPDIR")
 -- setenv may not exist; use a child is hard — call make_tmp_path after forcing via package
 package.loaded["agent.api.utils"] = nil
 -- inject TMPDIR for this process if possible
-local utils = require("agent.api.utils")
 local path = utils.make_tmp_path()
 T(type(path) == "string" and path:find("ta_payload_", 1, true) ~= nil, "make_tmp_path gera ta_payload_*")
 local f = io.open(path, "w")

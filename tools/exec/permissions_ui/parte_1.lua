@@ -11,7 +11,13 @@ return function(M, N)
 
   function M.show_dialog(tool_name, command, failed_sub, warnings, unknown_cmd)
     local backend = approval_backend.tool_backend()
-    if backend then return backend(tool_name, command, failed_sub, warnings) end
+    if backend then
+      local decision, pattern = backend(tool_name, command, failed_sub, warnings)
+      local compat_perms = require("agent.hooks.permissions")
+      compat_perms.last_approval_type = decision == "once" and "APPROVED_ONCE"
+        or (decision == "always" and "PERMANENTLY_APPROVED" or "CANCELLED")
+      return decision, pattern
+    end
 
     -- 1. Entra no modal
     enter_modal_screen()

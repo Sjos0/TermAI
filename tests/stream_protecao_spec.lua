@@ -34,7 +34,7 @@ package.loaded["agent.api.request_stream.streamer.fallback"] = function(M)
 end
 
 local N = {
-  json = { decode = function(s) return true, {} end },
+  json = { decode = function(s) return { choices = { { delta = { content = "x" } } } } end },
   ui = {
     stream_start = function() end,
     stream_confirm = function() end,

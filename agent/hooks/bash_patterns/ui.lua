@@ -18,7 +18,11 @@ end
 
 function M.ask_user(cmd, failed_sub)
   local backend = approval_backend.bash_backend()
-  if backend then return backend(cmd, failed_sub) end
+  if backend then
+    local allowed, approval_type = backend(cmd, failed_sub)
+    M.last_approval_type = approval_type or (allowed and "APPROVED_ONCE" or "CANCELLED")
+    return allowed
+  end
 
   local y  = "\27[38;5;220m"
   local gr = "\27[38;5;242m"
