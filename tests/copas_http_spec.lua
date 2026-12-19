@@ -7,6 +7,38 @@ if not ok or not socket_ok or not ssl_ok then
   return
 end
 local client = require("agent.api.copas_http")
+local tls = require("agent.api.copas_http.tls")
+
+-- CA discovery honors explicit configuration, then standard environment variables.
+local env_cafile, env_capath = tls.resolve_ca({}, {
+  SSL_CERT_FILE = "/configured/ca-bundle.pem",
+  SSL_CERT_DIR = "/configured/ca-directory",
+}, function() return false end)
+assert(env_cafile == "/configured/ca-bundle.pem", "SSL_CERT_FILE must be honored")
+assert(env_capath == "/configured/ca-directory", "SSL_CERT_DIR must be honored")
+local bundle_fallback = tls.resolve_ca({}, {
+  SSL_CERT_FILE = "", CURL_CA_BUNDLE = "/configured/curl-ca.pem",
+}, function() return false end)
+assert(bundle_fallback == "/configured/curl-ca.pem",
+  "an empty SSL_CERT_FILE must not hide another configured CA bundle")
+local requests_bundle = tls.resolve_ca({}, {
+  REQUESTS_CA_BUNDLE = "/configured/requests-ca.pem",
+}, function() return false end)
+assert(requests_bundle == "/configured/requests-ca.pem",
+  "REQUESTS_CA_BUNDLE must be honored as a CA-file override")
+local explicit_cafile, explicit_capath = tls.resolve_ca({
+  cafile = "/explicit/ca.pem", capath = "/explicit/certs",
+}, {
+  SSL_CERT_FILE = "/environment/ca.pem", SSL_CERT_DIR = "/environment/certs",
+}, function() return false end)
+assert(explicit_cafile == "/explicit/ca.pem" and explicit_capath == "/explicit/certs",
+  "per-request CA configuration must override environment")
+local discovered_cafile = tls.resolve_ca({}, {}, function() return true end)
+assert(type(discovered_cafile) == "string" and discovered_cafile ~= "",
+  "a readable platform CA bundle must be discovered")
+local missing_cafile, missing_capath = tls.resolve_ca({}, {}, function() return false end)
+assert(missing_cafile == nil and missing_capath == nil,
+  "missing trust store must not be replaced with an insecure configuration")
 local function read_request(raw)
   local conn = copas.wrap(raw)
   local line = conn:receive("*l")
@@ -76,6 +108,10 @@ copas.addthread(function()
   local trusted = assert(client.request("https://127.0.0.2:" .. tls_port .. "/", {}, nil,
     { cafile = cert_path }))
   assert(trusted.status == 200 and trusted.body == "ok", "trusted TLS endpoint must pass")
+  local untrusted, untrusted_err = client.request(
+    "https://127.0.0.2:" .. tls_port .. "/", {}, nil)
+  assert(untrusted == nil and untrusted_err.code == "tls_verification_failed",
+    "system trust must not accept an untrusted self-signed certificate")
   local rejected, err = client.request("https://127.0.0.1:" .. tls_port .. "/", {}, nil,
     { cafile = cert_path })
   assert(rejected == nil and err.code == "tls_verification_failed",
