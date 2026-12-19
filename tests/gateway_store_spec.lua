@@ -14,6 +14,9 @@ assert(store.authenticate(token, "sessions:read").id == device.id)
 local missing_scope, scope_error = store.authenticate(token, "devices:manage")
 assert(not missing_scope and scope_error.code == "insufficient_scope")
 assert(not store.issue("bad", { "gateway:admin" }))
+local model_token, model_device = store.issue("Model admin", { "models:write" })
+assert(model_token and store.authenticate(model_token, "models:write").id == model_device.id)
+assert(not store.authenticate(model_token, "messages:write"))
 assert(not store.issue("bad", {}), "empty scopes are rejected")
 
 local file = assert(io.open(path, "rb"))
@@ -40,7 +43,11 @@ assert(store.authenticate(rotated).id == device.id, "rotated token survives relo
 assert(store.revoke(device.id))
 assert(not store.authenticate(rotated), "revoked token is invalid")
 local devices = assert(store.list_devices())
-assert(#devices == 1 and devices[1].revokedAt and devices[1].tokenHash == nil)
+local original_revoked = false
+for _, record in ipairs(devices) do
+  if record.id == device.id then original_revoked = record.revokedAt ~= nil and record.tokenHash == nil end
+end
+assert(#devices == 2 and original_revoked, "revoked credentials remain listed without token hashes")
 
 local bad_path = directory .. sep .. "bad.json"
 local bad_file = assert(io.open(bad_path, "wb")); bad_file:write("{"); bad_file:close()

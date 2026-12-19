@@ -48,7 +48,10 @@ When `--pair` is present, the local operator sees a six-digit code. It expires a
 minutes, is kept only in Gateway memory, and can be exchanged once. The Android client
 sends it to `POST /api/v1/pair` over the same TLS connection and receives a bearer token.
 Pairing attempts are limited to five per peer per minute. Restart the Gateway with
-`--pair` to pair another device. Use `TermAI gateway device list` to inspect paired
+`--pair` to pair another device. By default, paired devices do not receive
+`models:write`. The host operator must explicitly add `--allow-model-change` to the
+pairing command to let that device change the global primary model; this elevated scope
+is independent of `messages:write`. Use `TermAI gateway device list` to inspect paired
 devices and `TermAI gateway device revoke <device-id> --confirm` to revoke one locally.
 
 ## Protocol v1 surface

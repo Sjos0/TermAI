@@ -6,16 +6,25 @@ local limits = require("agent.gateway.http.limits")
 local events = require("agent.gateway.http.events")
 local M = {}
 
+local function valid_session_id(id)
+  -- Preserve legacy opaque IDs and accept the exact TUI format emitted by session.generate.id().
+  return type(id) == "string" and (id:match("^[%w_%-]+$") ~= nil
+    or id:match("^TUI:main:%x%x%x%x%x%x$") ~= nil)
+end
+
 local function match(path, method)
   if path == "/health" then return "health", nil, "sessions:read" end
   if path == "/sessions" then return method == "POST" and "create" or "sessions", nil,
     method == "POST" and "messages:write" or "sessions:read" end
   if path == "/models" then return "models", nil, "sessions:read" end
-  local id = path:match("^/sessions/([%w_%-]+)/messages$")
-  if id then return "messages", id, method == "POST" and "messages:write" or "sessions:read" end
-  id = path:match("^/sessions/([%w_%-]+)/stop$"); if id then return "stop", id, "messages:write" end
+  local id = path:match("^/sessions/([^/]+)/messages$")
+  if valid_session_id(id) then
+    return "messages", id, method == "POST" and "messages:write" or "sessions:read"
+  end
+  id = path:match("^/sessions/([^/]+)/stop$")
+  if valid_session_id(id) then return "stop", id, "messages:write" end
   id = path:match("^/approvals/([%w_%-]+)$"); if id then return "approval", id, "approvals:decide" end
-  if path == "/models/primary" then return "primary", nil, "messages:write" end
+  if path == "/models/primary" then return "primary", nil, "models:write" end
 end
 
 local function body(conn, json, req)
