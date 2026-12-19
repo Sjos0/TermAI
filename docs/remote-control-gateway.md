@@ -48,7 +48,10 @@ When `--pair` is present, the local operator sees a six-digit code. It expires a
 minutes, is kept only in Gateway memory, and can be exchanged once. The Android client
 sends it to `POST /api/v1/pair` over the same TLS connection and receives a bearer token.
 Pairing attempts are limited to five per peer per minute. Restart the Gateway with
-`--pair` to pair another device. Use `TermAI gateway device list` to inspect paired
+`--pair` to pair another device. By default, paired devices do not receive
+`models:write`. The host operator must explicitly add `--allow-model-change` to the
+pairing command to let that device change the global primary model; this elevated scope
+is independent of `messages:write`. Use `TermAI gateway device list` to inspect paired
 devices and `TermAI gateway device revoke <device-id> --confirm` to revoke one locally.
 
 ## Protocol v1 surface
@@ -76,3 +79,123 @@ The current P0 runtime context supports the active session only. Session creatio
 multiple concurrent sessions, WebSocket, remote arbitrary configuration, daemon installation
 and P1/P2 administrative capabilities remain deferred. A client must use the snapshot and
 event cursor after reconnecting; a disconnected client does not cancel a running turn.
+
+
+## TermAI Remoto app compatibility routes (Issue #389)
+
+The app-facing routes are a thin compatibility adapter over the same Gateway,
+runtime scheduler, session store, approval store and model configuration. They
+do not start a second server or runtime. Every route below requires the
+device Bearer token issued by Gateway pairing; there is no static app token.
+The default bind remains 127.0.0.1.
+
+| Method and route | Required scope | Result |
+| --- | --- | --- |
+| GET /health | sessions:read | { "ok": true, "termai": "<version>" } |
+| GET /sessions | sessions:read | Session IDs, derived titles, last activity and previews |
+| POST /sessions | messages:write | Creates a real TermAI session and returns { "id": "..." } |
+| GET /sessions/{id}/messages | sessions:read | Persisted messages for the selected session |
+| POST /sessions/{id}/messages | messages:write | Starts the existing runtime turn and streams SSE on this response |
+| POST /sessions/{id}/stop | messages:write | Requests cooperative cancellation of the active run in that session |
+| POST /approvals/{id} | approvals:decide | Resolves the pending approval as approved or denied |
+| GET /models | sessions:read | Sanitized provider/model catalog and primary marker |
+| POST /models/primary | messages:write | Changes the actual primary model and current session model |
+
+Request bodies:
+
+- Message: { "content": "..." }
+- Approval: { "approved": true } or { "approved": false }
+- Primary model: { "provider": "provider-id", "model": "model-id" }
+
+SSE events emitted by POST /sessions/{id}/messages are token, tool,
+approval_request, done, and error. Each JSON data payload includes run_id,
+session_id and timestamp when supplied by the runtime; approval_request also
+includes approval_id. Runtime cursor values are included as SSE id values
+when available. The
+adapter subscribes before starting the turn, so early deltas are not lost.
+It reuses the Gateway's SSE encoder and heartbeat. The app contract does not
+define a POST-stream resume operation; clients that need cursor replay and
+snapshot recovery must use the versioned /api/v1/events transport.
+
+The runtime remains globally serialized. A second message or session creation
+while a run is active returns 409 (session_busy/runtime_busy); this is
+intentional and does not claim per-session parallel execution. stop only
+requests the existing cooperative cancellation; it does not terminate an
+external process forcibly.
+
+Approval IDs are looked up in the existing pending-approval store and then
+decided against the associated session/run. The first decision wins; repeating
+the same decision is idempotent, a conflicting decision returns 409, and a
+decision arriving after cancellation is rejected. The approval backend checks
+the decision before cancellation, then checks cancellation again immediately
+before releasing an approved tool callback.
+
+Model responses expose provider/model identifiers and primary flags only.
+Provider URLs, API keys and key metadata are not returned. Changing the
+primary model updates the existing model store, config and active session.
+
+### Reproducible lightweight measurements
+
+Do not infer runtime cost from the adapter's source size. Record the exact Lua
+and LuaRocks versions, installed rock versions and installed-tree size on the
+target host. For a same-host comparison, measure the TermAI process without
+Gateway, with Gateway idle, and with four idle SSE clients; record
+/proc/<pid>/status VmRSS at each point. For latency, use at least 100
+authenticated local JSON requests with curl -w and monotonic timestamps;
+report p50/p95. For SSE, record request acceptance to first token event
+separately from provider inference time. The targets are <=8 MiB incremental
+idle RSS, <=16 MiB with four SSE clients, <=25 ms local JSON p95, and <=100 ms
+to first SSE event (excluding provider inference). These are targets, not
+claims about an unmeasured environment. The adapter adds no LuaRocks
+dependencies beyond the Copas/LuaSec/LuaOpenSSL foundation already required by
+the Gateway.
+
+
+### Quick app requests
+
+Set BASE_URL to the configured local Gateway address and TOKEN to the paired
+device token. Do not put the token in shell history or logs.
+
+~~~bash
+BASE_URL=http://127.0.0.1:8765
+AUTH="Authorization: Bearer $TOKEN"
+
+curl -fsS -H "$AUTH" "$BASE_URL/health"
+SESSION_ID=$(curl -fsS -X POST -H "$AUTH" "$BASE_URL/sessions" | jq -r .id)
+curl -fsS -H "$AUTH" "$BASE_URL/sessions"
+curl -fsS -H "$AUTH" "$BASE_URL/sessions/$SESSION_ID/messages"
+
+curl -N -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"content":"Olá, TermAI"}' "$BASE_URL/sessions/$SESSION_ID/messages"
+
+curl -fsS -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"approved":true}' "$BASE_URL/approvals/$APPROVAL_ID"
+curl -fsS -X POST -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"provider":"demo","model":"m1"}' "$BASE_URL/models/primary"
+curl -fsS -H "$AUTH" "$BASE_URL/models"
+curl -fsS -X POST -H "$AUTH" "$BASE_URL/sessions/$SESSION_ID/stop"
+~~~
+
+### Measurement snapshot (VPS, 2026-12-19)
+
+The adapter adds zero LuaRocks dependencies (0 packages, 0 bytes added). The
+existing host dependency baseline is partial: dpkg reports LuaSec at 363 KiB
+and LuaSocket at 815 KiB installed size; LuaOpenSSL/luaossl has 282,625 bytes
+of installed module files and a 416,551-byte LuaRocks registry directory.
+Copas 4.12 is not installed on this host, so the full Gateway dependency
+footprint and live Copas/TCP metrics cannot be claimed from this environment.
+
+After loading the TermAI/Gateway primitives, loading the app facade, adapter
+and event stream code changed RSS from 4,436 KiB to 4,436 KiB (0 KiB RSS
+delta at the OS page granularity); Lua heap increased by 23.16 KiB. Across
+1,000 in-process authenticated GET /health dispatches, CPU dispatch latency
+was p50 0.0120 ms and p95 0.0190 ms. This excludes TCP, Copas scheduling and
+network latency; it is not the local HTTP p95.
+
+The Copas integration spec now measures 100 real loopback GET /health
+requests (p50/p95), 100 POST-stream first-token samples (p50/p95), and RSS
+with four idle SSE clients. Those measurements are emitted by the Gateway
+integration CI job. The target-host curl benchmark can also be run with
+scripts/measure_gateway_http.sh after setting TOKEN and, if needed, BASE_URL. They remain unmeasured on this
+VPS because Copas 4.12 is absent; the adapter does not claim the RSS or
+latency targets until that CI run supplies the numbers.

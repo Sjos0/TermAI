@@ -62,6 +62,7 @@ function M.start(opts)
   local modules = {
     copas = copas, socket = socket, json = require("json"),
     store = store, approvals = approvals, pairing = pairing, facade = facade, runtime = runtime,
+    app = require("agent.runtime.app_facade"),
     running = function() return state.running end,
     log = opts.log or function(event, detail)
       io.stderr:write("[GATEWAY] " .. tostring(event) .. ": " .. tostring(detail):sub(1, 240) .. "\n")

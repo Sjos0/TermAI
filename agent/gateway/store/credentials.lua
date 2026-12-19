@@ -4,6 +4,7 @@ local state = require("agent.gateway.store.state")
 local persistence = require("agent.gateway.store.persistence")
 local M = {}
 local DEFAULT_SCOPES = { "sessions:read", "messages:write", "events:read", "approvals:decide" }
+local OPTIONAL_SCOPES = { "models:write" }
 
 local function ready()
   if state.loaded then return true end
@@ -18,6 +19,7 @@ end
 local function valid_scopes(scopes)
   local allowed, result = {}, {}
   for _, scope in ipairs(DEFAULT_SCOPES) do allowed[scope] = true end
+  for _, scope in ipairs(OPTIONAL_SCOPES) do allowed[scope] = true end
   if scopes ~= nil and type(scopes) ~= "table" then return nil end
   local seen = {}
   for _, scope in ipairs(scopes or DEFAULT_SCOPES) do

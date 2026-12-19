@@ -13,6 +13,7 @@ Opções:
   --tls-key ARQUIVO    Chave privada PEM (obrigatória para bind externo)
   --pair               Gera um código de pareamento de uso único (5 minutos)
   --device-name NOME   Nome atribuído ao dispositivo pareado
+  --allow-model-change Concede models:write ao dispositivo pareado (elevado)
   --help               Exibe esta ajuda
 
 Gerenciamento local:
@@ -75,6 +76,9 @@ while index <= #args do
   if flag == "--pair" then
     opts.pair = true
     index = index + 1
+  elseif flag == "--allow-model-change" then
+    opts.scopes = { "sessions:read", "messages:write", "events:read", "approvals:decide", "models:write" }
+    index = index + 1
   elseif flag == "--host" or flag == "--port" or flag == "--tls-cert"
     or flag == "--tls-key" or flag == "--device-name" then
     local value = args[index + 1]
@@ -89,6 +93,7 @@ while index <= #args do
   else fail("Opção desconhecida: " .. tostring(flag)) end
 end
 
+if opts.scopes and not opts.pair then fail("--allow-model-change exige --pair") end
 if not opts.port or opts.port % 1 ~= 0 or opts.port < 1 or opts.port > 65535 then
   fail("Porta inválida; informe um número entre 1 e 65535.")
 end
