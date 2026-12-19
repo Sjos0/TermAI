@@ -1,0 +1,16 @@
+name = "termai-relay"
+main = "src/index.mjs"
+compatibility_date = "2026-12-19"
+workers_dev = true
+
+[observability]
+enabled = true
+head_sampling_rate = 0.05
+
+[[durable_objects.bindings]]
+name = "RELAY_HUB"
+class_name = "RelayHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayHub"]

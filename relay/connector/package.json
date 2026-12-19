@@ -1,0 +1,13 @@
+{
+  "name": "@termai/relay-connector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/main.mjs",
+    "invite": "node src/invite.mjs"
+  },
+  "dependencies": {
+    "qrcode-terminal": "0.12.0"
+  }
+}

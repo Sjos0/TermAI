@@ -1,0 +1,35 @@
+[Unit]
+Description=TermAI outbound relay connector
+Documentation=https://github.com/Sjos0/TermAI
+Wants=network-online.target
+After=network-online.target termai-gateway.service
+Requires=termai-gateway.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/termai/relay/connector
+EnvironmentFile=/etc/termai-relay/connector.env
+Environment=TERMAI_STATE_DIR=/var/lib/termai-relay
+ExecStart=/usr/bin/node /opt/termai/relay/connector/src/main.mjs
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+UMask=0077
+StateDirectory=termai-relay
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/termai-relay
+
+[Install]
+WantedBy=multi-user.target
