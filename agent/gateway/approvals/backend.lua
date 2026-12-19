@@ -15,19 +15,19 @@ function M.wait_for_decision(details)
   if not entry then return "cancel" end
   local deadline = socket.gettime() + timeout_seconds
   while socket.gettime() < deadline do
-    local active = runtime.active_run()
-    if not active or active.runId ~= run.runId or active.cancelRequested then
-      store.remove(entry.approvalId)
-      events.publish("approval.expired", run.sessionId, run.runId,
-        { approvalId = entry.approvalId, reason = "run_cancelled" })
-      return "cancel"
-    end
     local current = store.get(entry.approvalId)
     if current and current.decision then
       store.remove(entry.approvalId)
       events.publish("approval.resolved", run.sessionId, run.runId,
         { approvalId = entry.approvalId, decision = current.decision })
       return current.decision
+    end
+    local active = runtime.active_run()
+    if not active or active.runId ~= run.runId or active.cancelRequested then
+      store.remove(entry.approvalId)
+      events.publish("approval.expired", run.sessionId, run.runId,
+        { approvalId = entry.approvalId, reason = "run_cancelled" })
+      return "cancel"
     end
     copas.sleep(POLL_INTERVAL)
   end
@@ -41,12 +41,14 @@ function M.ask_tool(tool_name, command, failed_sub, warnings)
   local decision = M.wait_for_decision({
     toolName = tool_name, command = command, failedSub = failed_sub, warnings = warnings,
   })
-  return decision == "once" and "once" or "cancel", ""
+  local active = runtime.active_run()
+  return decision == "once" and active and not active.cancelRequested and "once" or "cancel", ""
 end
 
 function M.ask_bash(command, failed_sub)
   local decision = M.wait_for_decision({ toolName = "Exec", command = command, failedSub = failed_sub })
-  if decision == "once" then return true, "APPROVED_ONCE" end
+  local active = runtime.active_run()
+  if decision == "once" and active and not active.cancelRequested then return true, "APPROVED_ONCE" end
   return false, "CANCELLED"
 end
 

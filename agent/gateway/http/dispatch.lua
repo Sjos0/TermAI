@@ -1,7 +1,9 @@
 local limits = require("agent.gateway.http.limits")
+local app_adapter = require("agent.gateway.app_adapter")
 local request_parser, response, auth, events, pairing_limit = require("agent.gateway.http.request"), require("agent.gateway.http.response"), require("agent.gateway.http.auth"), require("agent.gateway.http.events"), require("agent.gateway.http.pairing_limit")
 
 local function dispatch(conn, request, modules, ctx, state)
+  if app_adapter.dispatch(conn, request, modules, ctx, state) then return end
   local json, facade, store = modules.json, modules.facade, modules.store
   if request.path == "/health" and request.method == "GET" then
     return response.send_response(conn, json, 200, { status = "ok", service = "termai-gateway" })

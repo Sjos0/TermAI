@@ -85,6 +85,10 @@ jobs:
           lua5.4 tests/copas_gateway_cancel_spec.lua
           lua5.4 tests/gateway_pairing_spec.lua
           lua5.4 tests/gateway_http_options_spec.lua
+          lua5.4 tests/gateway_app_adapter_spec.lua
+          lua5.4 tests/gateway_app_facade_spec.lua
+          lua5.4 tests/gateway_approval_race_spec.lua
+          lua5.4 scripts/measure_gateway_app_adapter.lua
           lua5.4 tests/runtime_facade_start_turn_spec.lua
           lua5.4 tests/gateway_store_spec.lua
           lua5.4 tests/gateway_approval_spec.lua
