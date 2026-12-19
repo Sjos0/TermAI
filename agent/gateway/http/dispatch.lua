@@ -11,7 +11,7 @@ local function dispatch(conn, request, modules, ctx, state)
 
   local required_scope
   if request.path == "/api/v1/pair" and request.method == "POST" then
-    if not pairing_limit.allow(conn, state) then
+    if not pairing_limit.allow(conn, state, request, modules.trusted_proxy_secret) then
       return response.send_error(conn, json, 429, "pairing_rate_limited")
     end
     local body, body_error = request_parser.parse_json_body(json, request)

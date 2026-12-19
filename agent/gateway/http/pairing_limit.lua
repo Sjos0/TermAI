@@ -1,8 +1,28 @@
 local M = {}
+local crypto = require("agent.gateway.crypto")
 
-function M.allow(conn, state)
+local function peer_address(conn, request, trusted_proxy_secret)
   local ok, address = pcall(function() return conn:getpeername() end)
   local peer = ok and type(address) == "string" and address or "unknown"
+  if peer ~= "127.0.0.1" and peer ~= "::1" then return peer end
+  if type(trusted_proxy_secret) ~= "string" or #trusted_proxy_secret ~= 64 then return peer end
+
+  local headers = request and request.headers
+  if type(headers) ~= "table"
+    or not crypto.constant_time_equals(headers["x-termai-proxy-auth"], trusted_proxy_secret) then
+    return peer
+  end
+
+  local forwarded = headers["x-real-ip"]
+  if type(forwarded) ~= "string" or #forwarded > 45
+    or not forwarded:match("^[%x%.:]+$") or not forwarded:match("[%.:]") then
+    return peer
+  end
+  return forwarded
+end
+
+function M.allow(conn, state, request, trusted_proxy_secret)
+  local peer = peer_address(conn, request, trusted_proxy_secret)
   local now = os.time()
   state.pairing_attempts = state.pairing_attempts or {}
   local count = 0
