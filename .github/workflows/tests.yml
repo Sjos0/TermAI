@@ -122,5 +122,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Configurar Node.js 22 para a unidade
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Preparar dependências externas para validação estática
+        run: |
+          sudo ln -s "$(command -v node)" /usr/bin/node
+          sudo tee /etc/systemd/system/termai-gateway.service >/dev/null <<'UNIT'
+          [Unit]
+          Description=CI placeholder for the separately managed TermAI Gateway
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/true
+          UNIT
+
       - name: Validar unidade systemd do conector
         run: systemd-analyze verify relay/systemd/termai-relay-connector.service
