@@ -3,6 +3,8 @@ local socket = require("socket")
 local url = require("socket.url")
 local M = {}
 
+local ca_store = require("agent.api.copas_http.tls.ca_store")
+
 local function is_ip(host)
   return host:find(":", 1, true) ~= nil or host:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
 end
@@ -41,11 +43,12 @@ end
 
 -- Cria socket Copas que exige validação de cadeia e hostname antes do HTTP.
 function M.create(http, request)
+  local cafile, capath = ca_store.resolve(request)
   request.sslparams = {
     wrap = {
       protocol = "any", verify = "peer",
       options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1", "no_tlsv1_1" },
-      cafile = request.cafile, capath = request.capath,
+      cafile = cafile, capath = capath,
     },
   }
   local create = http.getcreatefunc(request)

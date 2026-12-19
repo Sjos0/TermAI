@@ -21,6 +21,24 @@ TLS, and luaossl provides secure random bytes and SHA-256. These dependencies ar
 only when the Gateway is explicitly started. Ordinary TUI and `TermAI run` startup do not
 open a listener.
 
+### Outbound HTTPS trust store
+
+The headless Copas/LuaSec provider transport verifies both the certificate chain and the
+requested hostname. It resolves CA roots in this order:
+
+1. Per-request cafile / capath options.
+2. SSL_CERT_FILE / SSL_CERT_DIR environment variables.
+3. CURL_CA_BUNDLE or REQUESTS_CA_BUNDLE as CA-file overrides.
+4. A readable PEM bundle at a known platform path (Termux, common Linux distributions,
+   macOS/Homebrew, or common OpenSSL-for-Windows locations).
+
+An explicitly configured CA path is not silently replaced when it is invalid; the TLS
+handshake fails closed. If the platform has no discoverable PEM bundle, configure
+SSL_CERT_FILE (and optionally SSL_CERT_DIR) to a trusted CA bundle/directory. On
+Windows, LuaSec/OpenSSL does not automatically import the Windows certificate store, so
+a PEM bundle must be provided when no OpenSSL bundle is installed. Do not disable peer
+verification or hostname checks to work around a missing trust store.
+
 ## Start and pair an Android device
 
 For a local-only smoke test:
