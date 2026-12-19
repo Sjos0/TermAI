@@ -2,6 +2,8 @@
 
 This process dials the Cloudflare Worker over WSS and proxies only to the existing Gateway at `127.0.0.1:8765`. It does not open an inbound listener. The Gateway remains authoritative for pairing, tokens, sessions, approvals and streaming.
 
+The relay protocol accepts encrypted frames up to 2 MiB + 64 KiB in both directions (including the encrypted application envelope). A gateway accepts one authenticated client at a time; a second device is rejected with `client_already_connected` until the active device disconnects. This keeps the connector single cryptographic session bound to exactly one client.
+
 ## Configuration
 
 Create `/etc/termai-relay/connector.env` with root ownership, group `ubuntu`, and mode `0640`:

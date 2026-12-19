@@ -3,6 +3,7 @@ import { createServerHandshake, handshakeFrame, parseHandshakeFrame } from "./cr
 
 const GRANT_TTL_MS = 5 * 60 * 1000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_RELAY_FRAME_BYTES = MAX_RESPONSE_BYTES + 64 * 1024;
 const ALLOWED_METHODS = new Set(["GET", "POST"]);
 
 export function validateGatewayPath(rawPath) {
@@ -103,6 +104,7 @@ export class RelayConnector {
 
   async handleMessage(data) {
     if (typeof data === "string") {
+      if (Buffer.byteLength(data, "utf8") > 2048) throw new Error("relay_control_frame_too_large");
       const control = JSON.parse(data);
       if (control.type === "connector.ready") {
         this.logger.info("relay connector authenticated");
@@ -133,6 +135,9 @@ export class RelayConnector {
     }
 
     const frame = toBuffer(data);
+    if (frame.byteLength === 0 || frame.byteLength > MAX_RELAY_FRAME_BYTES) {
+      throw new Error("relay_frame_too_large");
+    }
     if (frame[0] === 0x01) {
       await this.handleClientHello(parseHandshakeFrame(frame));
       return;
@@ -181,6 +186,7 @@ export class RelayConnector {
   }
 
   async handleClientHello(clientHello) {
+    if (this.session) throw new Error("client_already_connected");
     const result = createServerHandshake({
       gatewayId: this.config.gatewayId,
       clientHello,
@@ -200,6 +206,10 @@ export class RelayConnector {
   sendEncrypted(payload) {
     if (!this.session || !this.socket || this.socket.readyState !== 1) return false;
     const frame = this.session.encrypt(Buffer.from(JSON.stringify(payload), "utf8"));
+    if (frame.byteLength > MAX_RELAY_FRAME_BYTES) {
+      this.socket.close(1009, "relay_frame_too_large");
+      return false;
+    }
     if (this.socket.bufferedAmount > 1024 * 1024) {
       this.socket.close(1013, "client_backpressure");
       return false;
@@ -292,7 +302,7 @@ export class RelayConnector {
     if (normalizedMethod === "POST") {
       headers["Content-Type"] = "application/json";
       requestBody = JSON.stringify(body ?? {});
-      if (requestBody.length > 64 * 1024) throw new Error("gateway_request_too_large");
+      if (Buffer.byteLength(requestBody, "utf8") > 64 * 1024) throw new Error("gateway_request_too_large");
     }
     const response = await this.fetchImpl(url, {
       method: normalizedMethod,
@@ -317,13 +327,18 @@ export class RelayConnector {
         Accept: "text/event-stream, application/json",
         "Content-Type": "application/json",
       };
-      if (typeof message.token === "string" && message.token.length <= 4096) {
+      if (message.token !== undefined && message.token !== null && message.token !== "") {
+        if (typeof message.token !== "string" || message.token.length > 4096) {
+          throw new Error("invalid_device_token");
+        }
         headers.Authorization = "Bearer " + message.token;
       }
+      const requestBody = JSON.stringify(message.body ?? {});
+      if (Buffer.byteLength(requestBody, "utf8") > 64 * 1024) throw new Error("gateway_request_too_large");
       const response = await this.fetchImpl(url, {
         method: "POST",
         headers,
-        body: JSON.stringify(message.body ?? {}),
+        body: requestBody,
         redirect: "error",
         signal: controller.signal,
       });
@@ -345,7 +360,7 @@ export class RelayConnector {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        if (buffer.length > MAX_RESPONSE_BYTES) throw new Error("gateway_stream_event_too_large");
+        if (Buffer.byteLength(buffer, "utf8") > MAX_RESPONSE_BYTES) throw new Error("gateway_stream_event_too_large");
         let boundary;
         while ((boundary = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, boundary).replace(/\r$/, "");
@@ -374,3 +389,5 @@ export class RelayConnector {
     }
   }
 }
+
+export const connectorLimits = Object.freeze({ maxResponseBytes: MAX_RESPONSE_BYTES, maxRelayFrameBytes: MAX_RELAY_FRAME_BYTES });

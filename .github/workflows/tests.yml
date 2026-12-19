@@ -96,3 +96,31 @@ jobs:
           lua5.4 tests/gateway_permission_policy_spec.lua
           lua5.4 tests/runtime_events_spec.lua
           lua5.4 tests/runtime_scheduler_spec.lua
+
+  node-relay:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - relay/connector
+          - relay/worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Executar testes Node — ${{ matrix.package }}
+        working-directory: ${{ matrix.package }}
+        run: node --test
+
+  systemd-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar unidade systemd do conector
+        run: systemd-analyze verify relay/systemd/termai-relay-connector.service

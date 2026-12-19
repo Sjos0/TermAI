@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClientHandshake, createServerHandshake, handshakeFrame, loadOrCreateGatewayIdentity, parseHandshakeFrame } from "../src/crypto.mjs";
-import { RelayConnector, validateGatewayPath } from "../src/connector.mjs";
+import { connectorLimits, RelayConnector, validateGatewayPath } from "../src/connector.mjs";
+import { writeInvite } from "../src/invite.mjs";
 
 test("gateway identity is persistent and private", () => {
   const dir = mkdtempSync(join(tmpdir(), "termai-relay-identity-"));
@@ -67,4 +68,95 @@ test("SSE stream is parsed incrementally into encrypted relay events", async () 
   await connector.streamGateway({ id: "req-1", path: "/api/v1/sessions/s1/messages", token: "device-token", body: { content: "hi" } });
   assert.deepEqual(sent.map((item) => item.type), ["stream.event", "stream.event", "stream.done"]);
   assert.equal(sent[0].data, '{"text":"hello"}');
+});
+
+test("invite CLI awaits the asynchronous invite before writing its URI", async () => {
+  const output = [];
+  const connector = {
+    issueInvite: async () => {
+      await Promise.resolve();
+      return "termai://pair?data=valid";
+    },
+  };
+  const invite = await writeInvite(connector, (value) => output.push(value));
+  assert.equal(invite, "termai://pair?data=valid");
+  assert.deepEqual(output, ["termai://pair?data=valid\n"]);
+});
+
+test("invite CLI does not print an invalid or rejected invite", async () => {
+  const output = [];
+  await assert.rejects(
+    () => writeInvite({ issueInvite: async () => { throw new Error("grant_registration_failed"); } }, (value) => output.push(value)),
+    /grant_registration_failed/,
+  );
+  assert.deepEqual(output, []);
+  await assert.rejects(
+    () => writeInvite({ issueInvite: async () => "[object Promise]" }, (value) => output.push(value)),
+    /invalid_invite_result/,
+  );
+  assert.deepEqual(output, []);
+});
+
+test("encrypted relay frame limit accepts the exact maximum and rejects one byte over", () => {
+  const connector = new RelayConnector({ relayUrl: "wss://relay.example", gatewayId: "gw_test_12345678", connectorToken: "x", gatewayBaseUrl: "http://127.0.0.1:8765" }, {
+    WebSocketImpl: class {},
+  });
+  const socket = { readyState: 1, bufferedAmount: 0, closed: null, send() {}, close(code, reason) { this.closed = { code, reason }; } };
+  connector.socket = socket;
+  let frameSize = connectorLimits.maxRelayFrameBytes;
+  connector.session = { encrypt: () => Buffer.alloc(frameSize) };
+  assert.equal(connector.sendEncrypted({ type: "boundary" }), true);
+  frameSize += 1;
+  assert.equal(connector.sendEncrypted({ type: "oversized" }), false);
+  assert.equal(socket.closed.code, 1009);
+});
+
+
+test("connector enforces the inbound encrypted-frame limit at the exact boundary", async () => {
+  const connector = new RelayConnector({ relayUrl: "wss://relay.example", gatewayId: "gw_test_12345678", connectorToken: "x", gatewayBaseUrl: "http://127.0.0.1:8765" }, {
+    WebSocketImpl: class {},
+  });
+  let handled = 0;
+  connector.session = { decrypt: () => Buffer.from(JSON.stringify({ type: "cancel", id: "r1" })) };
+  connector.handleApplicationMessage = async () => { handled += 1; };
+  const maximum = Buffer.alloc(connectorLimits.maxRelayFrameBytes);
+  maximum[0] = 0x02;
+  await connector.handleMessage(maximum);
+  assert.equal(handled, 1);
+
+  const oversized = Buffer.alloc(connectorLimits.maxRelayFrameBytes + 1);
+  oversized[0] = 0x02;
+  await assert.rejects(() => connector.handleMessage(oversized), /relay_frame_too_large/);
+  assert.equal(handled, 1);
+});
+
+
+test("streamGateway rejects malformed tokens and oversized bodies before loopback fetch", async () => {
+  let fetchCalls = 0;
+  const sent = [];
+  const connector = new RelayConnector({ relayUrl: "wss://relay.example", gatewayId: "gw_test_12345678", connectorToken: "x", gatewayBaseUrl: "http://127.0.0.1:8765" }, {
+    WebSocketImpl: class {},
+    fetchImpl: async () => { fetchCalls += 1; return new Response("ok"); },
+  });
+  connector.socket = { readyState: 1, bufferedAmount: 0, send: (value) => sent.push(JSON.parse(Buffer.from(value).toString("utf8"))), close() {} };
+  connector.session = { encrypt: (value) => value };
+
+  await connector.streamGateway({ id: "bad-token", path: "/api/v1/sessions/s1/messages", token: 42, body: {} });
+  await connector.streamGateway({ id: "large-body", path: "/api/v1/sessions/s1/messages", token: "device-token", body: { content: "x".repeat(64 * 1024) } });
+  assert.equal(fetchCalls, 0);
+  assert.deepEqual(sent.map((message) => message.type), ["stream.error", "stream.error"]);
+});
+
+
+test("gatewayRequest measures POST body limits in UTF-8 bytes", async () => {
+  let fetchCalls = 0;
+  const connector = new RelayConnector({ relayUrl: "wss://relay.example", gatewayId: "gw_test_12345678", connectorToken: "x", gatewayBaseUrl: "http://127.0.0.1:8765" }, {
+    WebSocketImpl: class {},
+    fetchImpl: async () => { fetchCalls += 1; return new Response("ok"); },
+  });
+  await assert.rejects(
+    () => connector.gatewayRequest("POST", "/api/v1/pair", { content: "é".repeat(33 * 1024) }),
+    /gateway_request_too_large/,
+  );
+  assert.equal(fetchCalls, 0);
 });

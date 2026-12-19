@@ -1,4 +1,4 @@
-const MAX_FRAME_BYTES = 64 * 1024;
+const MAX_FRAME_BYTES = 2 * 1024 * 1024 + 64 * 1024;
 const MAX_GRANT_TTL_MS = 5 * 60 * 1000;
 const RATE_WINDOW_MS = 60 * 1000;
 const IP_CONNECTION_LIMIT = 5;
@@ -183,6 +183,11 @@ export class RelayHub {
       return;
     }
 
+    if (this.getSocket("client")) {
+      closeSocket(socket, 4002, "client_already_connected");
+      return;
+    }
+
     const digest = await sha256Hex(control.grant);
     const key = "grant:" + digest;
     const entry = await this.state.storage.get(key);
@@ -192,9 +197,23 @@ export class RelayHub {
       return;
     }
 
-    await this.state.storage.delete(key);
+    // Re-check after the async storage read: two grants may authenticate concurrently.
+    // The first resumed continuation claims the single client slot synchronously.
+    if (this.getSocket("client")) {
+      closeSocket(socket, 4002, "client_already_connected");
+      return;
+    }
+
+    // Claim the single-client slot before the next await so concurrent grants
+    // cannot both pass the occupancy check.
     const attachment = socket.deserializeAttachment() ?? {};
     socket.serializeAttachment({ ...attachment, role: "client" });
+    try {
+      await this.state.storage.delete(key);
+    } catch {
+      closeSocket(socket, 1011, "grant_consumption_failed");
+      return;
+    }
     socket.send(JSON.stringify({ type: "client.ready", protocolVersion: 1 }));
     connector.send(JSON.stringify({ type: "client.connected" }));
   }

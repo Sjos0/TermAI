@@ -41,6 +41,8 @@ test("local E2E: paired Android client exchanges encrypted frames with loopback 
 
     const client = createClientHandshake({ gatewayId: connector.config.gatewayId });
     await connector.handleClientHello(client.hello);
+    const secondClient = createClientHandshake({ gatewayId: connector.config.gatewayId });
+    await assert.rejects(() => connector.handleClientHello(secondClient.hello), /client_already_connected/);
     assert.equal(sent.length, 2, "server hello and encrypted next-grant frame are sent");
 
     const clientSession = client.complete(parseHandshakeFrame(sent[0]), identity.publicKeyRaw);
