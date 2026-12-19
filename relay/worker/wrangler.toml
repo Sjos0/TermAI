@@ -11,6 +11,14 @@ head_sampling_rate = 0.05
 name = "RELAY_HUB"
 class_name = "RelayHub"
 
+[[durable_objects.bindings]]
+name = "IP_RATE_LIMITER"
+class_name = "IpRateLimiter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayHub"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["IpRateLimiter"]
