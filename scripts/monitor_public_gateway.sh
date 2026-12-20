@@ -17,6 +17,9 @@ STATE_DIR="${TERMAI_MONITOR_STATE_DIR:-/var/lib/termai-public-bridge-monitor}"
 TAG="termai-public-gateway-monitor"
 LAST_STATUS=""
 LAST_HEADERS=""
+LAST_TRANSPORT_FAILURE=0
+EDGE_FAILURE_REASON=""
+UPSTREAM_MISMATCH_SEEN=0
 
 log() {
   "$LOGGER_BIN" -t "$TAG" -- "$1" 2>/dev/null || true
@@ -35,19 +38,22 @@ probe_endpoint() {
   local status
 
   LAST_HEADERS="$tmp_dir/${prefix}.headers"
+  LAST_TRANSPORT_FAILURE=0
   if [[ "$authenticated" == "yes" ]]; then
     status="$("$CURL_BIN" --silent --show-error --connect-timeout 5 --max-time 12 \
       --header 'Authorization: Bearer invalid-public-monitor-token' \
       --dump-header "$LAST_HEADERS" --output "$tmp_dir/${prefix}.body" \
       --write-out '%{http_code}' "$url" 2>/dev/null)" || {
-        LAST_STATUS=""
+        LAST_STATUS="000"
+        LAST_TRANSPORT_FAILURE=1
         return 1
       }
   else
     status="$("$CURL_BIN" --silent --show-error --connect-timeout 5 --max-time 12 \
       --dump-header "$LAST_HEADERS" --output "$tmp_dir/${prefix}.body" \
       --write-out '%{http_code}' "$url" 2>/dev/null)" || {
-        LAST_STATUS=""
+        LAST_STATUS="000"
+        LAST_TRANSPORT_FAILURE=1
         return 1
       }
   fi
@@ -94,8 +100,19 @@ fi
 attempt=1
 while [[ "$attempt" -le "$RETRIES" ]]; do
   if probe_gateway_set public "$PUBLIC_HEALTH_URL" "$PUBLIC_AUTH_URL"; then
-    log "healthy: public HTTPS health and authenticated route reach TermAI Gateway"
-    exit 0
+    if [[ -z "$EDGE_FAILURE_REASON" ]]; then
+      log "healthy: public HTTPS health and authenticated route reach TermAI Gateway"
+      exit 0
+    fi
+  else
+    if [[ "$LAST_TRANSPORT_FAILURE" -eq 1 ]]; then
+      EDGE_FAILURE_REASON="public transport failure (curl status 000)"
+    elif [[ "$LAST_STATUS" == "404" || "$LAST_STATUS" == "502" ]] && \
+         grep -Eiq '^(server:[[:space:]]*Caddy|via:[[:space:]]*1\.1[[:space:]]*Caddy)' "$LAST_HEADERS"; then
+      EDGE_FAILURE_REASON="Caddy $LAST_STATUS"
+    else
+      UPSTREAM_MISMATCH_SEEN=1
+    fi
   fi
   attempt=$((attempt + 1))
   if [[ "$attempt" -le "$RETRIES" ]]; then
@@ -103,13 +120,13 @@ while [[ "$attempt" -le "$RETRIES" ]]; do
   fi
 done
 
-# A Caddy 404/502 means the public edge has lost the pinned route or cannot
-# reach the tunnel. Restart once per cooldown window; never restart for a
-# different upstream (e.g. the unrelated portal/Waitress response).
+# Remember transient edge failures across the whole probe window. A later 401
+# must not erase an earlier Caddy 404/502 or curl transport failure: otherwise
+# the monitor reports healthy and never repairs the tunnel that just dropped.
+# Never restart when a non-Gateway upstream/identity mismatch was observed.
 if [[ "$bridge_started" -eq 0 ]] && \
-   [[ "$LAST_STATUS" == "404" || "$LAST_STATUS" == "502" ]] && \
-   grep -Eiq '^(server:[[:space:]]*Caddy|via:[[:space:]]*1\.1[[:space:]]*Caddy)' "$LAST_HEADERS"; then
-  edge_status="$LAST_STATUS"
+   [[ -n "$EDGE_FAILURE_REASON" ]] && \
+   [[ "$UPSTREAM_MISMATCH_SEEN" -eq 0 ]]; then
   mkdir -p "$STATE_DIR" || {
     log "recovery failed: unable to access monitor state directory"
     exit 1
@@ -121,7 +138,7 @@ if [[ "$bridge_started" -eq 0 ]] && \
     read -r last_restart < "$last_restart_file" || last_restart=0
   fi
   if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < 300 )); then
-    log "unhealthy: public edge returned Caddy $edge_status; bridge restart cooldown active"
+    log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); bridge restart cooldown active"
     exit 1
   fi
   printf '%s\n' "$now" > "$last_restart_file" || {
@@ -129,27 +146,34 @@ if [[ "$bridge_started" -eq 0 ]] && \
     exit 1
   }
   if ! "$SYSTEMCTL_BIN" restart termai-public-bridge.service; then
-    log "recovery failed: bridge restart after Caddy $edge_status did not complete"
+    log "recovery failed: bridge restart after $EDGE_FAILURE_REASON did not complete"
     exit 1
   fi
   attempt=1
+  recovery_successes=0
+  recovery_confirmations="${TERMAI_PUBLIC_RECOVERY_CONFIRMATIONS:-3}"
   while [[ "$attempt" -le "$RECOVERY_RETRIES" ]]; do
     if probe_gateway_set public "$PUBLIC_HEALTH_URL" "$PUBLIC_AUTH_URL"; then
-      log "recovered: public Gateway health/auth restored after controlled bridge restart"
-      exit 0
+      recovery_successes=$((recovery_successes + 1))
+      if [[ "$recovery_successes" -ge "$recovery_confirmations" ]]; then
+        log "recovered: public Gateway health/auth restored after controlled bridge restart"
+        exit 0
+      fi
+    else
+      recovery_successes=0
     fi
     attempt=$((attempt + 1))
     if [[ "$attempt" -le "$RECOVERY_RETRIES" ]]; then
       sleep "$RECOVERY_DELAY"
     fi
   done
-  log "unhealthy: public health/auth still fail after one controlled bridge restart"
+  log "unhealthy: public health/auth did not reach $recovery_confirmations consecutive successes after one controlled bridge restart"
   exit 1
 fi
 
 if [[ "$bridge_started" -eq 1 ]]; then
   log "unhealthy: bridge was started but public Gateway health/auth did not become ready"
 else
-  log "unhealthy: public endpoint identity mismatch; no blind restart attempted"
+  log "unhealthy: public endpoint identity mismatch or unclassified failure; no blind restart attempted"
 fi
 exit 1

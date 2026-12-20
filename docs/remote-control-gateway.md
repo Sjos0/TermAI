@@ -123,7 +123,12 @@ journalctl -u termai-public-bridge.service -u termai-public-bridge-monitor.servi
 ```
 
 The monitor never logs response bodies, pairing codes, bearer tokens, or
-Authorization headers.
+Authorization headers. It retains Caddy 404/502 responses and curl transport
+failures (HTTP status 000) across the entire public probe window, so a later
+successful 401 cannot hide an earlier edge failure. It restarts the bridge at
+most once per five-minute cooldown and requires three consecutive complete
+health/auth probe sets before reporting recovery. A non-Gateway upstream
+identity mismatch still suppresses blind restarts.
 
 ## Protocol v1 surface
 
