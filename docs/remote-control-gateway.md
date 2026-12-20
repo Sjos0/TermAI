@@ -79,7 +79,7 @@ only public ingress and must forward directly to that port; never point it at th
 Vault API (`8766`), a dashboard, Nginx, or another local application.
 
 The dedicated pinned subdomain for this deployment is
-`termai-gateway-sjos0.sg.viaduct.sh`. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during external validation. The previous shared hostname
+`termai-gateway-sjos0-live.sg.viaduct.sh`. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during external validation. The previous shared hostname
 `termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
 must not be used by clients. `viaduct http --name` requests a named, pinned
 subdomain; do not combine `--name` with `--pin`.

@@ -30,13 +30,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0.sg.viaduct.sh"
+          host="termai-gateway-sjos0-live.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
           health_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
             --dump-header "$tmp_dir/health.headers" --output "$tmp_dir/health.body" \
             --write-out '%{http_code}' "https://$host/health")"
+          echo "health_status=$health_status"
+          grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/health.headers" || true
           test "$health_status" = "401"
           grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers"
           grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body"
@@ -46,6 +48,8 @@ jobs:
             --header 'Authorization: Bearer invalid-public-smoke-token' \
             --dump-header "$tmp_dir/auth.headers" --output "$tmp_dir/auth.body" \
             --write-out '%{http_code}' "https://$host/api/v1/capabilities")"
+          echo "auth_status=$auth_status"
+          grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/auth.headers" || true
           test "$auth_status" = "401"
           grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body"
 
@@ -54,7 +58,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0.sg.viaduct.sh"
+          host="termai-gateway-sjos0-live.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
