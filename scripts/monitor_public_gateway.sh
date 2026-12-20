@@ -6,6 +6,7 @@ LOCAL_AUTH_URL="${TERMAI_GATEWAY_AUTH_URL:-http://127.0.0.1:8765/api/v1/capabili
 PUBLIC_HOST="${TERMAI_PUBLIC_HOST:-termai-gateway-sjos0-live.sg.viaduct.sh}"
 PUBLIC_HEALTH_URL="https://${PUBLIC_HOST}/health"
 PUBLIC_AUTH_URL="https://${PUBLIC_HOST}/api/v1/capabilities"
+PUBLIC_PAIR_URL="https://${PUBLIC_HOST}/api/v1/pair"
 CURL_BIN="${CURL_BIN:-curl}"
 SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
 LOGGER_BIN="${LOGGER_BIN:-logger}"
@@ -68,6 +69,34 @@ probe_endpoint() {
   return 0
 }
 
+probe_pairing_endpoint() {
+  local url="$1"
+  local prefix="$2"
+  local status
+
+  LAST_HEADERS="$tmp_dir/${prefix}.headers"
+  LAST_TRANSPORT_FAILURE=0
+  status="$("$CURL_BIN" --silent --show-error --connect-timeout 5 --max-time 12 \
+    --request POST --header 'Content-Type: application/json' \
+    --data-binary '{"code":"00000"}' \
+    --dump-header "$LAST_HEADERS" --output "$tmp_dir/${prefix}.body" \
+    --write-out '%{http_code}' "$url" 2>/dev/null)" || {
+      LAST_STATUS="000"
+      LAST_TRANSPORT_FAILURE=1
+      return 1
+    }
+  LAST_STATUS="$status"
+
+  if [[ "$status" == "429" ]] && \
+     grep -Eq '"code"[[:space:]]*:[[:space:]]*"pairing_rate_limited"' "$tmp_dir/${prefix}.body"; then
+    return 0
+  fi
+  [[ "$status" == "400" || "$status" == "401" ]] || return 1
+  grep -Eq '"code"[[:space:]]*:[[:space:]]*"(invalid_pairing_code|invalid_pairing_code_format)"' \
+    "$tmp_dir/${prefix}.body" || return 1
+  return 0
+}
+
 probe_gateway_set() {
   local scope="$1"
   local health_url="$2"
@@ -101,8 +130,19 @@ attempt=1
 while [[ "$attempt" -le "$RETRIES" ]]; do
   if probe_gateway_set public "$PUBLIC_HEALTH_URL" "$PUBLIC_AUTH_URL"; then
     if [[ -z "$EDGE_FAILURE_REASON" ]]; then
-      log "healthy: public HTTPS health and authenticated route reach TermAI Gateway"
-      exit 0
+      if probe_pairing_endpoint "$PUBLIC_PAIR_URL" public-pairing; then
+        log "healthy: public HTTPS health, authenticated and pairing routes reach TermAI Gateway"
+        exit 0
+      fi
+      if [[ "$LAST_TRANSPORT_FAILURE" -eq 1 ]]; then
+        EDGE_FAILURE_REASON="public pairing transport failure (curl status 000)"
+      elif [[ "$LAST_STATUS" == "404" || "$LAST_STATUS" == "502" ]] && \
+           grep -Eiq '^(server:[[:space:]]*Caddy|via:[[:space:]]*1\.1[[:space:]]*Caddy)' "$LAST_HEADERS"; then
+        EDGE_FAILURE_REASON="Caddy $LAST_STATUS on pairing route"
+      else
+        UPSTREAM_MISMATCH_SEEN=1
+      fi
+      break
     fi
   else
     if [[ "$LAST_TRANSPORT_FAILURE" -eq 1 ]]; then
@@ -156,8 +196,16 @@ if [[ "$bridge_started" -eq 0 ]] && \
     if probe_gateway_set public "$PUBLIC_HEALTH_URL" "$PUBLIC_AUTH_URL"; then
       recovery_successes=$((recovery_successes + 1))
       if [[ "$recovery_successes" -ge "$recovery_confirmations" ]]; then
-        log "recovered: public Gateway health/auth restored after controlled bridge restart"
-        exit 0
+        if probe_pairing_endpoint "$PUBLIC_PAIR_URL" public-pairing-recovery; then
+          log "recovered: public Gateway health/auth/pairing routes restored after controlled bridge restart"
+          exit 0
+        fi
+        if [[ "$LAST_TRANSPORT_FAILURE" -eq 1 ]]; then
+          log "unhealthy: public pairing transport still failed after controlled bridge restart"
+        else
+          log "unhealthy: public pairing route did not identify as TermAI Gateway after controlled bridge restart"
+        fi
+        exit 1
       fi
     else
       recovery_successes=0

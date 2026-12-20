@@ -35,7 +35,20 @@ elif [[ "$url" != *"127.0.0.1"* ]]; then
   [[ -r "$FAKE_CURL_COUNT_FILE" ]] && read -r count < "$FAKE_CURL_COUNT_FILE"
   count=$((count + 1))
   printf '%s\n' "$count" > "$FAKE_CURL_COUNT_FILE"
-  if [[ "${FAKE_PUBLIC_TRANSPORT_FAIL_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_TRANSPORT_FAIL_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
+  if [[ "$url" == */api/v1/pair ]] && \
+     [[ "${FAKE_PUBLIC_PAIR_TRANSPORT_FAIL_ONCE:-0}" == "1" ]] && \
+     [[ ! -e "$FAKE_PAIR_FAILURE_FILE" ]]; then
+    : > "$FAKE_PAIR_FAILURE_FILE"
+    exit 28
+  fi
+  if [[ "$url" == */api/v1/pair ]] && \
+     [[ "${FAKE_PUBLIC_PAIR_502_ONCE:-0}" == "1" ]] && \
+     [[ ! -e "$FAKE_PAIR_FAILURE_FILE" ]]; then
+    : > "$FAKE_PAIR_FAILURE_FILE"
+    status=502
+    header='HTTP/1.1 502 Bad Gateway\r\nServer: Caddy\r\n\r\n'
+    response='upstream unavailable'
+  elif [[ "${FAKE_PUBLIC_TRANSPORT_FAIL_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_TRANSPORT_FAIL_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
     exit 28
   fi
   if [[ "${FAKE_PUBLIC_404_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_404_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
@@ -50,6 +63,8 @@ elif [[ "$url" != *"127.0.0.1"* ]]; then
     status=400
     header='HTTP/1.1 400 Bad Request\r\nServer: waitress\r\nx-dance-release: g1-portal-test\r\n\r\n'
     response='{"error":"host_not_trusted"}'
+  elif [[ "$url" == */api/v1/pair ]]; then
+    response='{"error":{"code":"invalid_pairing_code"}}'
   fi
 fi
 
@@ -89,6 +104,7 @@ export CURL_BIN=curl SYSTEMCTL_BIN=systemctl LOGGER_BIN=logger
 export FAKE_SYSTEMCTL_LOG="$tmp_dir/systemctl.log"
 export FAKE_LOG_FILE="$tmp_dir/monitor.log"
 export FAKE_CURL_COUNT_FILE="$tmp_dir/curl-count"
+export FAKE_PAIR_FAILURE_FILE="$tmp_dir/pair-failure"
 export TERMAI_MONITOR_STATE_DIR="$tmp_dir/state"
 export TERMAI_PUBLIC_PROBE_RETRIES=1 TERMAI_PUBLIC_PROBE_DELAY=0
 export TERMAI_PUBLIC_RECOVERY_RETRIES=3 TERMAI_PUBLIC_RECOVERY_DELAY=0
@@ -114,17 +130,27 @@ grep -Fq "start termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$tmp_dir/state/last-bridge-restart"
 if ! TERMAI_PUBLIC_PROBE_RETRIES=2 FAKE_PUBLIC_502_ONCE=1 "$monitor"; then echo "expected transient Caddy 502 recovery to pass" >&2; exit 1; fi
 grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
-grep -Fq "recovered: public Gateway health/auth restored" "$FAKE_LOG_FILE"
+grep -Fq "recovered: public Gateway health/auth/pairing routes restored" "$FAKE_LOG_FILE"
+
+: > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$FAKE_PAIR_FAILURE_FILE" "$tmp_dir/state/last-bridge-restart"
+if ! FAKE_PUBLIC_PAIR_502_ONCE=1 "$monitor"; then echo "expected transient pairing-route Caddy 502 recovery to pass" >&2; exit 1; fi
+grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
+grep -Fq "recovered: public Gateway health/auth/pairing routes restored" "$FAKE_LOG_FILE"
+
+: > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$FAKE_PAIR_FAILURE_FILE" "$tmp_dir/state/last-bridge-restart"
+if ! FAKE_PUBLIC_PAIR_TRANSPORT_FAIL_ONCE=1 "$monitor"; then echo "expected pairing-route transport recovery to pass" >&2; exit 1; fi
+grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
+grep -Fq "recovered: public Gateway health/auth/pairing routes restored" "$FAKE_LOG_FILE"
 
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$tmp_dir/state/last-bridge-restart"
 if ! TERMAI_PUBLIC_PROBE_RETRIES=2 FAKE_PUBLIC_TRANSPORT_FAIL_ONCE=1 "$monitor"; then echo "expected transient public transport failure recovery to pass" >&2; exit 1; fi
 grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
-grep -Fq "recovered: public Gateway health/auth restored" "$FAKE_LOG_FILE"
+grep -Fq "recovered: public Gateway health/auth/pairing routes restored" "$FAKE_LOG_FILE"
 
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$tmp_dir/state/last-bridge-restart"
 if ! FAKE_PUBLIC_404_ONCE=1 "$monitor"; then echo "expected Caddy 404 route recovery to pass" >&2; exit 1; fi
 grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
-grep -Fq "recovered: public Gateway health/auth restored" "$FAKE_LOG_FILE"
+grep -Fq "recovered: public Gateway health/auth/pairing routes restored" "$FAKE_LOG_FILE"
 
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
 date +%s > "$tmp_dir/state/last-bridge-restart"
