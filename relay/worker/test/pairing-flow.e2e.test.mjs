@@ -47,7 +47,7 @@ function setup() {
   };
   const brokerState = { storage: new FakeStorage() };
   let hub;
-  const hubNamespace = namespace(() => ({ fetch: (...args) => hub.fetch(...args) }));
+  const hubNamespace = namespace(() => ({ fetch: (...args) => hub.fetch(typeof args[0] === "string" ? new Request(args[0]) : args[0]) }));
   const broker = new PairingBroker(brokerState, { RELAY_HUB: hubNamespace });
   const brokerNamespace = namespace(() => ({ fetch: (...args) => broker.fetch(...args) }));
   hub = new RelayHub(hubState, {
