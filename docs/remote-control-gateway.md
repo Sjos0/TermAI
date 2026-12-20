@@ -98,8 +98,8 @@ loopback and public HTTPS endpoints identify as the TermAI Gateway. If the
 bridge unit is inactive, the monitor starts it; if the public hostname resolves
 to a different upstream while the bridge is active, it records an unhealthy
 diagnostic rather than blindly restarting a tunnel that may not own that name.
-A transient Caddy 502 triggers at most one controlled bridge restart per
-five-minute cooldown window, followed by a fresh health/auth probe. The
+A Caddy 404/502 edge response triggers at most one controlled bridge restart
+per five-minute cooldown window, followed by a fresh health/auth probe. The
 scheduled GitHub Actions smoke check independently probes the public URL
 from a hosted runner every five minutes.
 

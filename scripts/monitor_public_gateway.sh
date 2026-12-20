@@ -103,11 +103,13 @@ while [[ "$attempt" -le "$RETRIES" ]]; do
   fi
 done
 
-# A Caddy 502 means the edge cannot currently reach the connected tunnel.
-# Restart the bridge once per cooldown window; never restart for a different
-# upstream (e.g. the unrelated portal/Waitress response).
-if [[ "$bridge_started" -eq 0 && "$LAST_STATUS" == "502" ]] && \
-   grep -Eiq '^server:[[:space:]]*Caddy' "$LAST_HEADERS"; then
+# A Caddy 404/502 means the public edge has lost the pinned route or cannot
+# reach the tunnel. Restart once per cooldown window; never restart for a
+# different upstream (e.g. the unrelated portal/Waitress response).
+if [[ "$bridge_started" -eq 0 ]] && \
+   [[ "$LAST_STATUS" == "404" || "$LAST_STATUS" == "502" ]] && \
+   grep -Eiq '^(server:[[:space:]]*Caddy|via:[[:space:]]*1\.1[[:space:]]*Caddy)' "$LAST_HEADERS"; then
+  edge_status="$LAST_STATUS"
   mkdir -p "$STATE_DIR" || {
     log "recovery failed: unable to access monitor state directory"
     exit 1
@@ -119,7 +121,7 @@ if [[ "$bridge_started" -eq 0 && "$LAST_STATUS" == "502" ]] && \
     read -r last_restart < "$last_restart_file" || last_restart=0
   fi
   if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < 300 )); then
-    log "unhealthy: public edge returned Caddy 502; bridge restart cooldown active"
+    log "unhealthy: public edge returned Caddy $edge_status; bridge restart cooldown active"
     exit 1
   fi
   printf '%s\n' "$now" > "$last_restart_file" || {
@@ -127,7 +129,7 @@ if [[ "$bridge_started" -eq 0 && "$LAST_STATUS" == "502" ]] && \
     exit 1
   }
   if ! "$SYSTEMCTL_BIN" restart termai-public-bridge.service; then
-    log "recovery failed: bridge restart after Caddy 502 did not complete"
+    log "recovery failed: bridge restart after Caddy $edge_status did not complete"
     exit 1
   fi
   attempt=1

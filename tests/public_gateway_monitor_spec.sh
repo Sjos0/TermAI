@@ -35,7 +35,11 @@ elif [[ "$url" != *"127.0.0.1"* ]]; then
   [[ -r "$FAKE_CURL_COUNT_FILE" ]] && read -r count < "$FAKE_CURL_COUNT_FILE"
   count=$((count + 1))
   printf '%s\n' "$count" > "$FAKE_CURL_COUNT_FILE"
-  if [[ "${FAKE_PUBLIC_502_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_502_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
+  if [[ "${FAKE_PUBLIC_404_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_404_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
+    status=404
+    header='HTTP/1.1 404 Not Found\r\nVia: 1.1 Caddy\r\n\r\n'
+    response='404 page not found'
+  elif [[ "${FAKE_PUBLIC_502_ALWAYS:-0}" == "1" || ("${FAKE_PUBLIC_502_ONCE:-0}" == "1" && "$count" -eq 1) ]]; then
     status=502
     header='HTTP/1.1 502 Bad Gateway\r\nServer: Caddy\r\n\r\n'
     response='upstream unavailable'
@@ -108,10 +112,21 @@ if ! FAKE_PUBLIC_502_ONCE=1 "$monitor"; then echo "expected Caddy 502 recovery t
 grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
 grep -Fq "recovered: public Gateway health/auth restored" "$FAKE_LOG_FILE"
 
+: > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE" "$tmp_dir/state/last-bridge-restart"
+if ! FAKE_PUBLIC_404_ONCE=1 "$monitor"; then echo "expected Caddy 404 route recovery to pass" >&2; exit 1; fi
+grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
+grep -Fq "recovered: public Gateway health/auth restored" "$FAKE_LOG_FILE"
+
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
 date +%s > "$tmp_dir/state/last-bridge-restart"
 if FAKE_PUBLIC_502_ALWAYS=1 "$monitor"; then echo "expected cooldown to preserve unhealthy result" >&2; exit 1; fi
 grep -Fq "restart cooldown active" "$FAKE_LOG_FILE"
 [[ ! -s "$FAKE_SYSTEMCTL_LOG" ]] || { echo "cooldown must prevent another restart" >&2; exit 1; }
+
+: > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
+date +%s > "$tmp_dir/state/last-bridge-restart"
+if FAKE_PUBLIC_404_ALWAYS=1 "$monitor"; then echo "expected Caddy 404 cooldown to preserve unhealthy result" >&2; exit 1; fi
+grep -Fq "Caddy 404; bridge restart cooldown active" "$FAKE_LOG_FILE"
+[[ ! -s "$FAKE_SYSTEMCTL_LOG" ]] || { echo "404 cooldown must prevent another restart" >&2; exit 1; }
 
 echo "public_gateway_monitor_spec: ok"
