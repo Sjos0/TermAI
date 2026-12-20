@@ -18,6 +18,8 @@ RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-300}"
 RECOVERY_STARTUP_GRACE="${TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE:-15}"
 VIADUCT_BIN="${TERMAI_VIADUCT_BIN:-/home/ubuntu/.local/bin/viaduct}"
 PUBLIC_TUNNEL_NAME="${TERMAI_PUBLIC_TUNNEL_NAME:-termai-gateway-sjos0-live}"
+VIADUCT_USER="${TERMAI_VIADUCT_USER:-ubuntu}"
+RUNUSER_BIN="${TERMAI_RUNUSER_BIN:-/usr/sbin/runuser}"
 STATE_DIR="${TERMAI_MONITOR_STATE_DIR:-/var/lib/termai-public-bridge-monitor}"
 TAG="termai-public-gateway-monitor"
 LAST_STATUS=""
@@ -104,7 +106,15 @@ probe_pairing_endpoint() {
 tunnel_is_active() {
   local output
   [[ -x "$VIADUCT_BIN" ]] || return 1
-  output="$(timeout 5 "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+  if [[ "$EUID" -eq 0 ]]; then
+    [[ -x "$RUNUSER_BIN" ]] || return 1
+    output="$(timeout 5 "$RUNUSER_BIN" -u "$VIADUCT_USER" -- env \
+      HOME="/home/$VIADUCT_USER" \
+      PATH="/home/$VIADUCT_USER/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+      "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+  else
+    output="$(timeout 5 "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+  fi
   grep -Fq "$PUBLIC_TUNNEL_NAME" <<<"$output"
 }
 
