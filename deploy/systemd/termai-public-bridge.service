@@ -16,7 +16,7 @@ WorkingDirectory=/home/ubuntu/TermAI
 Environment=HOME=/home/ubuntu
 Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStartPre=/bin/sh -ec 'i=0; while [ "$i" -lt 30 ]; do status=$(/usr/bin/curl --silent --show-error --connect-timeout 2 --max-time 3 --output /dev/null --write-out "%%{http_code}" http://127.0.0.1:8765/health 2>/dev/null || true); case "$status" in 200|401) exit 0 ;; esac; i=$((i+1)); sleep 1; done; echo "TermAI Gateway did not become ready on 127.0.0.1:8765" >&2; exit 1'
-ExecStart=/home/ubuntu/.local/bin/viaduct http 8765 --name termai-gateway-sjos0-live --region sg --inspect
+ExecStart=/home/ubuntu/.local/bin/viaduct http 8765 --name termai-gateway-sjos0-live --region sg --pin --pool-size 8 --inspect
 Restart=always
 RestartSec=10
 KillSignal=SIGINT

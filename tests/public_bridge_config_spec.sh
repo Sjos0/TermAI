@@ -8,11 +8,7 @@ monitor_script="$repo_root/scripts/monitor_public_gateway.sh"
 workflow="$repo_root/.github/workflows/public-gateway-smoke.yml"
 host="termai-gateway-sjos0-live.sg.viaduct.sh"
 
-grep -Fq -- "--name termai-gateway-sjos0-live --region sg" "$bridge_unit"
-if grep -Fq -- "--pin" "$bridge_unit"; then
-  echo "service must use a restart-stable named subdomain, not transient --pin" >&2
-  exit 1
-fi
+grep -Fq -- "--name termai-gateway-sjos0-live --region sg --pin --pool-size 8" "$bridge_unit"
 grep -Fq "Environment=TERMAI_PUBLIC_HOST=$host" "$monitor_unit"
 grep -Fq 'PUBLIC_HOST="${TERMAI_PUBLIC_HOST:-termai-gateway-sjos0-live.sg.viaduct.sh}"' "$monitor_script"
 grep -Fq "$host" "$workflow"
