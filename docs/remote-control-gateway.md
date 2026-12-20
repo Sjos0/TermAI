@@ -79,7 +79,7 @@ only public ingress and must forward directly to that port; never point it at th
 Vault API (`8766`), a dashboard, Nginx, or another local application.
 
 The dedicated stable subdomain for this deployment is
-`termai-gateway-sjos0-live.sg.viaduct.sh`, requested with Viaduct's `--name termai-gateway-sjos0-live` option. The bridge also uses `--pin` so a reconnect after a tunnel transport drop retains the same public URL, and `--pool-size 8` rather than the CLI default of 40 idle data connections to keep the small VPS tunnel footprint bounded. The `--name` option requests the same subdomain on service restarts. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during validation. The previous shared hostname
+`termai-gateway-sjos0-live.sg.viaduct.sh`, requested with Viaduct's `--name termai-gateway-sjos0-live` option. The bridge uses `--pool-size 8` rather than the CLI default of 40 idle data connections to keep the small VPS tunnel footprint bounded. The CLI rejects combining `--name` and `--pin`; the service uses the named subdomain so the same host is requested on service restarts. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during validation. The previous shared hostname
 `termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
 must not be used by clients. The
 traffic inspector logs only method, path, status, and duration; it does not
