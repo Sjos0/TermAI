@@ -107,15 +107,29 @@ tunnel_is_active() {
   local output
   [[ -x "$VIADUCT_BIN" ]] || return 1
   if [[ "$EUID" -eq 0 ]]; then
-    [[ -x "$RUNUSER_BIN" ]] || return 1
-    output="$(timeout 5 "$RUNUSER_BIN" -u "$VIADUCT_USER" -- env \
+    [[ -x "$RUNUSER_BIN" ]] || {
+      log "Viaduct status unavailable: runuser binary missing"
+      return 1
+    }
+    output="$(timeout 15 "$RUNUSER_BIN" -u "$VIADUCT_USER" -- env \
       HOME="/home/$VIADUCT_USER" \
       PATH="/home/$VIADUCT_USER/.local/bin:/usr/local/bin:/usr/bin:/bin" \
-      "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+      "$VIADUCT_BIN" list 2>/dev/null)" || {
+        log "Viaduct status unavailable: list command timed out or failed"
+        return 1
+      }
   else
-    output="$(timeout 5 "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+    output="$(timeout 15 "$VIADUCT_BIN" list 2>/dev/null)" || {
+      log "Viaduct status unavailable: list command timed out or failed"
+      return 1
+    }
   fi
-  grep -Fq "$PUBLIC_TUNNEL_NAME" <<<"$output"
+  if grep -Fq "$PUBLIC_TUNNEL_NAME" <<<"$output"; then
+    log "Viaduct tunnel $PUBLIC_TUNNEL_NAME is active"
+    return 0
+  fi
+  log "Viaduct list did not report $PUBLIC_TUNNEL_NAME as active"
+  return 1
 }
 
 probe_gateway_set() {
