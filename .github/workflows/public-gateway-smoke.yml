@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Record external runner
         run: echo "external_runner_os=$RUNNER_OS"
-      - name: Verify public Gateway health and authenticated route
+      - name: Verify public Gateway health and authenticated route repeatedly
         shell: bash
         run: |
           set -euo pipefail
@@ -47,24 +47,50 @@ jobs:
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
-          health_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
-            --dump-header "$tmp_dir/health.headers" --output "$tmp_dir/health.body" \
-            --write-out '%{http_code}' "https://$host/health")"
-          echo "health_status=$health_status"
-          grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/health.headers" || true
-          test "$health_status" = "401"
-          grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers"
-          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body"
-          ! grep -Eiq '^(server:[[:space:]]*waitress|x-dance-release:)' "$tmp_dir/health.headers"
+          # A single edge 502 is transient during tunnel recovery. Require five
+          # consecutive successful public probes from this independent runner.
+          health_successes=0
+          health_attempt=1
+          while [[ "$health_successes" -lt 5 && "$health_attempt" -le 15 ]]; do
+            health_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --dump-header "$tmp_dir/health.headers" --output "$tmp_dir/health.body" \
+              --write-out '%{http_code}' "https://$host/health" 2>/dev/null || echo 000)"
+            if [[ "$health_status" == "401" ]] && \
+              grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers" && \
+              grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body" && \
+              ! grep -Eiq '^(server:[[:space:]]*waitress|x-dance-release:)' "$tmp_dir/health.headers"; then
+              health_successes=$((health_successes + 1))
+              echo "health_probe=$health_attempt status=$health_status consecutive_successes=$health_successes"
+            else
+              echo "health_probe=$health_attempt status=$health_status consecutive_successes_reset"
+              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/health.headers" || true
+              health_successes=0
+            fi
+            health_attempt=$((health_attempt + 1))
+            if [[ "$health_successes" -lt 5 ]]; then sleep 2; fi
+          done
+          test "$health_successes" -eq 5
 
-          auth_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
-            --header 'Authorization: Bearer invalid-public-smoke-token' \
-            --dump-header "$tmp_dir/auth.headers" --output "$tmp_dir/auth.body" \
-            --write-out '%{http_code}' "https://$host/api/v1/capabilities")"
-          echo "auth_status=$auth_status"
-          grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/auth.headers" || true
-          test "$auth_status" = "401"
-          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body"
+          auth_successes=0
+          auth_attempt=1
+          while [[ "$auth_successes" -lt 3 && "$auth_attempt" -le 9 ]]; do
+            auth_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+              --header 'Authorization: Bearer invalid-public-smoke-token' \
+              --dump-header "$tmp_dir/auth.headers" --output "$tmp_dir/auth.body" \
+              --write-out '%{http_code}' "https://$host/api/v1/capabilities" 2>/dev/null || echo 000)"
+            if [[ "$auth_status" == "401" ]] && \
+              grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body"; then
+              auth_successes=$((auth_successes + 1))
+              echo "auth_probe=$auth_attempt status=$auth_status consecutive_successes=$auth_successes"
+            else
+              echo "auth_probe=$auth_attempt status=$auth_status consecutive_successes_reset"
+              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/auth.headers" || true
+              auth_successes=0
+            fi
+            auth_attempt=$((auth_attempt + 1))
+            if [[ "$auth_successes" -lt 3 ]]; then sleep 2; fi
+          done
+          test "$auth_successes" -eq 3
 
       - name: Verify public pairing route with a one-time fictitious code
         if: github.event_name != 'schedule'
