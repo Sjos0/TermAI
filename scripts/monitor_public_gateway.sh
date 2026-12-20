@@ -14,6 +14,7 @@ RETRIES="${TERMAI_PUBLIC_PROBE_RETRIES:-5}"
 RETRY_DELAY="${TERMAI_PUBLIC_PROBE_DELAY:-2}"
 RECOVERY_RETRIES="${TERMAI_PUBLIC_RECOVERY_RETRIES:-15}"
 RECOVERY_DELAY="${TERMAI_PUBLIC_RECOVERY_DELAY:-1}"
+RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-90}"
 STATE_DIR="${TERMAI_MONITOR_STATE_DIR:-/var/lib/termai-public-bridge-monitor}"
 TAG="termai-public-gateway-monitor"
 LAST_STATUS=""
@@ -177,7 +178,10 @@ if [[ "$bridge_started" -eq 0 ]] && \
   if [[ -r "$last_restart_file" ]]; then
     read -r last_restart < "$last_restart_file" || last_restart=0
   fi
-  if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < 300 )); then
+  if [[ ! "$RESTART_COOLDOWN" =~ ^[0-9]+$ ]]; then
+    RESTART_COOLDOWN=90
+  fi
+  if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < RESTART_COOLDOWN )); then
     log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); bridge restart cooldown active"
     exit 1
   fi

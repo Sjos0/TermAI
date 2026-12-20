@@ -170,4 +170,10 @@ if FAKE_PUBLIC_404_ALWAYS=1 "$monitor"; then echo "expected Caddy 404 cooldown t
 grep -Fq "public edge failure (Caddy 404); bridge restart cooldown active" "$FAKE_LOG_FILE"
 [[ ! -s "$FAKE_SYSTEMCTL_LOG" ]] || { echo "404 cooldown must prevent another restart" >&2; exit 1; }
 
+: > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
+date -d '2 minutes ago' +%s > "$tmp_dir/state/last-bridge-restart"
+if FAKE_PUBLIC_502_ALWAYS=1 "$monitor"; then echo "expected persistent Caddy 502 to remain unhealthy after one recovery attempt" >&2; exit 1; fi
+grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
+grep -Fq "did not reach 2 consecutive successes after one controlled bridge restart" "$FAKE_LOG_FILE"
+
 echo "public_gateway_monitor_spec: ok"
