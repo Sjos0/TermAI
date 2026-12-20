@@ -160,3 +160,103 @@ test("gatewayRequest measures POST body limits in UTF-8 bytes", async () => {
   );
   assert.equal(fetchCalls, 0);
 });
+
+
+test("six-digit relay pairing exchanges the Gateway code and returns a relay invite", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "termai-relay-pair-code-"));
+  try {
+    const identity = loadOrCreateGatewayIdentity(dir);
+    const sent = [];
+    const connector = new RelayConnector({
+      relayUrl: "wss://relay.example/v1/connect",
+      gatewayId: "gw_test_12345678",
+      connectorToken: "x",
+      gatewayBaseUrl: "http://127.0.0.1:8765",
+    }, {
+      WebSocketImpl: class {},
+      fetchImpl: async (url, options) => {
+        assert.equal(new URL(url).pathname, "/api/v1/pair");
+        assert.equal(options.method, "POST");
+        assert.equal(JSON.parse(options.body).code, "123456");
+        return new Response(JSON.stringify({ accessToken: "a".repeat(64) }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    connector.identity = identity;
+    connector.socket = { readyState: 1, send: (value) => sent.push(JSON.parse(value)) };
+    connector.createGrant = async () => ({ grant: "g".repeat(43), expiresAt: Date.now() + 300_000 });
+    await connector.handlePairingRequest({
+      requestId: "12345678-1234-1234-1234-123456789abc",
+      code: "123456",
+    });
+    const result = sent.find((message) => message.type === "pairing.result");
+    assert.equal(result.ok, true);
+    assert.equal(result.accessToken, "a".repeat(64));
+    assert.match(result.inviteUri, /^termai:\/\/pair\?data=/);
+    assert.equal(result.requestId, "12345678-1234-1234-1234-123456789abc");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("invalid Gateway code revokes its unused relay grant and returns a sanitized error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "termai-relay-pair-invalid-"));
+  try {
+    const identity = loadOrCreateGatewayIdentity(dir);
+    const sent = [];
+    const revoked = [];
+    const connector = new RelayConnector({
+      relayUrl: "wss://relay.example/v1/connect",
+      gatewayId: "gw_test_12345678",
+      connectorToken: "x",
+      gatewayBaseUrl: "http://127.0.0.1:8765",
+    }, {
+      WebSocketImpl: class {},
+      fetchImpl: async () => new Response(JSON.stringify({ error: "invalid_pairing_code" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    connector.identity = identity;
+    connector.socket = { readyState: 1, send: (value) => sent.push(JSON.parse(value)) };
+    connector.createGrant = async () => ({ grant: "g".repeat(43), expiresAt: Date.now() + 300_000 });
+    connector.revokeGrant = async (grant) => revoked.push(grant);
+    await connector.handlePairingRequest({
+      requestId: "12345678-1234-1234-1234-123456789abc",
+      code: "000000",
+    });
+    const result = sent.find((message) => message.type === "pairing.result");
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 401);
+    assert.equal(result.error, "invalid_pairing_code");
+    assert.deepEqual(revoked, ["g".repeat(43)]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pairing request rejects malformed codes before creating a grant or calling Gateway", async () => {
+  let grants = 0;
+  let fetchCalls = 0;
+  const sent = [];
+  const connector = new RelayConnector({
+    relayUrl: "wss://relay.example/v1/connect",
+    gatewayId: "gw_test_12345678",
+    connectorToken: "x",
+    gatewayBaseUrl: "http://127.0.0.1:8765",
+  }, {
+    WebSocketImpl: class {},
+    fetchImpl: async () => { fetchCalls += 1; return new Response("{}"); },
+  });
+  connector.socket = { readyState: 1, send: (value) => sent.push(JSON.parse(value)) };
+  connector.createGrant = async () => { grants += 1; return { grant: "g".repeat(43), expiresAt: Date.now() + 300_000 }; };
+  await connector.handlePairingRequest({
+    requestId: "12345678-1234-1234-1234-123456789abc",
+    code: "12x456",
+  });
+  assert.equal(grants, 0);
+  assert.equal(fetchCalls, 0);
+  assert.equal(sent[0].error, "invalid_pairing_request");
+});

@@ -37,6 +37,17 @@ export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... RELAY_CONNECTOR_TOKEN=
 
 The script configures the Worker secret and deploys. Use the exact same `RELAY_CONNECTOR_TOKEN` in `/etc/termai-relay/connector.env`. No Cloudflare credentials or relay secrets are stored in this repository.
 
+## Six-digit code pairing (Android)
+
+The current TermAI Remoto app can pair without scanning a terminal QR code:
+
+1. Keep the Gateway and this authenticated connector online.
+2. Start the Gateway's normal one-time pairing flow and read its six-digit code.
+3. In TermAI Remoto, keep the relay HTTPS base URL configured and enter the six digits in the pairing-code field. The app posts the code to `POST /v1/pair`; it does not need the QR invite URI.
+4. The Worker routes the request only when exactly one authenticated Gateway is online. The connector exchanges the code with the local Gateway at `127.0.0.1:8765`, registers a short-lived relay grant, and returns the access token plus invite to the app. The app then connects over WSS and stores the resulting credentials using Android secure storage.
+
+The code-only endpoint requires a connector build advertising the `pair-code` capability. Older connectors remain compatible with the existing QR invite flow, but receive `connector_upgrade_required` for code-only requests until upgraded. If multiple Gateways are online, pairing fails closed with `multiple_gateways_online`; keep only the intended Gateway connected. The Worker also rate-limits code attempts (5 per client IP per minute and 20 per Worker per minute).
+
 ## Invite
 
-After the Worker and connector credentials are provisioned, `npm run invite` prints a `termai://pair?...` one-time invite URI. The URI includes a short-lived relay grant and the pinned Gateway public identity; treat it as sensitive and share it only through the intended QR/pairing channel.
+For older app versions or manual fallback, `npm run invite` prints a `termai://pair?...` one-time invite URI. It includes a short-lived relay grant and the pinned Gateway public identity; treat it as sensitive and share it only through the intended QR/pairing channel. The current Android code-only flow does not require this URI or a QR scan.
