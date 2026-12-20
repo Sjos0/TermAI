@@ -2,6 +2,12 @@ name: Public Gateway Smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      public_host:
+        description: "Public Gateway hostname to probe"
+        required: false
+        type: string
+        default: "termai-gateway-sjos0-live.sg.viaduct.sh"
   schedule:
     - cron: "*/5 * * * *"
   pull_request:
@@ -30,81 +36,109 @@ jobs:
         run: bash tests/public_bridge_config_spec.sh
 
   public-gateway:
-    # Ubuntu-hosted runners timed out to the Viaduct edge; use an independent
-    # macOS egress for the actual public reachability proof.
+    # Independent macOS egress verifies the public edge, not loopback.
     runs-on: macos-latest
     needs: monitor-regression
-    timeout-minutes: 2
+    timeout-minutes: 5
+    env:
+      PUBLIC_HOST: ${{ github.event.inputs.public_host || 'termai-gateway-sjos0-live.sg.viaduct.sh' }}
     steps:
       - uses: actions/checkout@v4
       - name: Record external runner
-        run: echo "external_runner_os=$RUNNER_OS"
-      - name: Verify public Gateway health and authenticated route repeatedly
+        run: |
+          echo "external_runner_os=$RUNNER_OS"
+          echo "public_host=$PUBLIC_HOST"
+      - name: Require ten clean public health responses
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0-live.sg.viaduct.sh"
+          host="$PUBLIC_HOST"
+          [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "invalid public host"; exit 1; }
+          base="https://$host"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
-          # A single edge 502 is transient during tunnel recovery. Require five
-          # consecutive successful public probes from this independent runner.
-          health_successes=0
-          health_attempt=1
-          while [[ "$health_successes" -lt 5 && "$health_attempt" -le 15 ]]; do
-            health_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+          for i in $(seq 1 10); do
+            if ! status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --dump-header "$tmp_dir/health.headers" --output "$tmp_dir/health.body" \
-              --write-out '%{http_code}' "https://$host/health" 2>/dev/null || echo 000)"
-            if [[ "$health_status" == "401" ]] && \
-              grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers" && \
-              grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body" && \
-              ! grep -Eiq '^(server:[[:space:]]*waitress|x-dance-release:)' "$tmp_dir/health.headers"; then
-              health_successes=$((health_successes + 1))
-              echo "health_probe=$health_attempt status=$health_status consecutive_successes=$health_successes"
-            else
-              echo "health_probe=$health_attempt status=$health_status consecutive_successes_reset"
-              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/health.headers" || true
-              health_successes=0
+              --write-out '%{http_code}' "$base/health" 2>"$tmp_dir/curl.err")"; then
+              status="000"
             fi
-            health_attempt=$((health_attempt + 1))
-            if [[ "$health_successes" -lt 5 ]]; then sleep 2; fi
+            if [[ "$status" != "401" ]]; then
+              echo "FAIL health_probe=$i status=$status expected=401"
+              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/health.headers" || true
+              cat "$tmp_dir/curl.err" || true
+              head -c 500 "$tmp_dir/health.body" || true
+              exit 1
+            fi
+            grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers" || {
+              echo "FAIL health_probe=$i missing Bearer challenge"; exit 1;
+            }
+            grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body" || {
+              echo "FAIL health_probe=$i missing invalid_token identity"; exit 1;
+            }
+            if grep -Eiq '^(server:[[:space:]]*waitress|x-dance-release:)' "$tmp_dir/health.headers"; then
+              echo "FAIL health_probe=$i wrong upstream identity"; exit 1
+            fi
+            echo "health_probe=$i status=401 challenge=Bearer identity=TermAI"
+            sleep 1
           done
-          test "$health_successes" -eq 5
 
-          auth_successes=0
-          auth_attempt=1
-          while [[ "$auth_successes" -lt 3 && "$auth_attempt" -le 9 ]]; do
-            auth_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+      - name: Require five clean authenticated-route rejection responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$PUBLIC_HOST"
+          base="https://$host"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          for i in $(seq 1 5); do
+            if ! status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
               --header 'Authorization: Bearer invalid-public-smoke-token' \
               --dump-header "$tmp_dir/auth.headers" --output "$tmp_dir/auth.body" \
-              --write-out '%{http_code}' "https://$host/api/v1/capabilities" 2>/dev/null || echo 000)"
-            if [[ "$auth_status" == "401" ]] && \
-              grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body"; then
-              auth_successes=$((auth_successes + 1))
-              echo "auth_probe=$auth_attempt status=$auth_status consecutive_successes=$auth_successes"
-            else
-              echo "auth_probe=$auth_attempt status=$auth_status consecutive_successes_reset"
-              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/auth.headers" || true
-              auth_successes=0
+              --write-out '%{http_code}' "$base/api/v1/capabilities" 2>"$tmp_dir/curl.err")"; then
+              status="000"
             fi
-            auth_attempt=$((auth_attempt + 1))
-            if [[ "$auth_successes" -lt 3 ]]; then sleep 2; fi
+            if [[ "$status" != "401" ]]; then
+              echo "FAIL auth_probe=$i status=$status expected=401"
+              grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/auth.headers" || true
+              cat "$tmp_dir/curl.err" || true
+              head -c 500 "$tmp_dir/auth.body" || true
+              exit 1
+            fi
+            grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/auth.headers" || {
+              echo "FAIL auth_probe=$i missing Bearer challenge"; exit 1;
+            }
+            grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body" || {
+              echo "FAIL auth_probe=$i missing invalid_token"; exit 1;
+            }
+            echo "auth_probe=$i status=401 challenge=Bearer identity=TermAI"
+            sleep 1
           done
-          test "$auth_successes" -eq 3
 
-      - name: Verify public pairing route with a one-time fictitious code
+      - name: Verify public pairing route with a fictitious sentinel
         if: github.event_name != 'schedule'
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0-live.sg.viaduct.sh"
+          host="$PUBLIC_HOST"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
-          pairing_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+          if ! pairing_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
             --request POST --header 'Content-Type: application/json' \
             --data-binary '{"code":"00000"}' --dump-header "$tmp_dir/pair.headers" \
             --output "$tmp_dir/pair.body" --write-out '%{http_code}' \
-            "https://$host/api/v1/pair")"
-          case "$pairing_status" in 400|401) ;; *) echo "unexpected pairing status=$pairing_status"; exit 1 ;; esac
+            "https://$host/api/v1/pair" 2>"$tmp_dir/curl.err")"; then
+            pairing_status="000"
+          fi
+          if [[ "$pairing_status" != "401" ]]; then
+            echo "FAIL pairing_probe status=$pairing_status expected=401"
+            grep -Ei '^(HTTP/|server:|via:|www-authenticate:|x-dance-release:)' "$tmp_dir/pair.headers" || true
+            cat "$tmp_dir/curl.err" || true
+            head -c 500 "$tmp_dir/pair.body" || true
+            exit 1
+          fi
           grep -Eq '"code"[[:space:]]*:[[:space:]]*"(invalid_pairing_code|invalid_pairing_code_format)"' "$tmp_dir/pair.body"
+          echo "pairing_probe status=401 invalid_code_rejected"
