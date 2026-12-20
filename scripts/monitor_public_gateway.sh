@@ -14,7 +14,10 @@ RETRIES="${TERMAI_PUBLIC_PROBE_RETRIES:-5}"
 RETRY_DELAY="${TERMAI_PUBLIC_PROBE_DELAY:-2}"
 RECOVERY_RETRIES="${TERMAI_PUBLIC_RECOVERY_RETRIES:-15}"
 RECOVERY_DELAY="${TERMAI_PUBLIC_RECOVERY_DELAY:-1}"
-RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-90}"
+RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-300}"
+RECOVERY_STARTUP_GRACE="${TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE:-15}"
+VIADUCT_BIN="${TERMAI_VIADUCT_BIN:-/home/ubuntu/.local/bin/viaduct}"
+PUBLIC_TUNNEL_NAME="${TERMAI_PUBLIC_TUNNEL_NAME:-termai-gateway-sjos0-live}"
 STATE_DIR="${TERMAI_MONITOR_STATE_DIR:-/var/lib/termai-public-bridge-monitor}"
 TAG="termai-public-gateway-monitor"
 LAST_STATUS=""
@@ -98,6 +101,13 @@ probe_pairing_endpoint() {
   return 0
 }
 
+tunnel_is_active() {
+  local output
+  [[ -x "$VIADUCT_BIN" ]] || return 1
+  output="$(timeout 5 "$VIADUCT_BIN" list 2>/dev/null)" || return 1
+  grep -Fq "$PUBLIC_TUNNEL_NAME" <<<"$output"
+}
+
 probe_gateway_set() {
   local scope="$1"
   local health_url="$2"
@@ -178,8 +188,12 @@ if [[ "$bridge_started" -eq 0 ]] && \
   if [[ -r "$last_restart_file" ]]; then
     read -r last_restart < "$last_restart_file" || last_restart=0
   fi
+  if tunnel_is_active; then
+    log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); named Viaduct tunnel $PUBLIC_TUNNEL_NAME is still active, suppressing restart"
+    exit 1
+  fi
   if [[ ! "$RESTART_COOLDOWN" =~ ^[0-9]+$ ]]; then
-    RESTART_COOLDOWN=90
+    RESTART_COOLDOWN=300
   fi
   if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < RESTART_COOLDOWN )); then
     log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); bridge restart cooldown active"
@@ -192,6 +206,9 @@ if [[ "$bridge_started" -eq 0 ]] && \
   if ! "$SYSTEMCTL_BIN" restart termai-public-bridge.service; then
     log "recovery failed: bridge restart after $EDGE_FAILURE_REASON did not complete"
     exit 1
+  fi
+  if [[ "$RECOVERY_STARTUP_GRACE" =~ ^[0-9]+$ ]] && (( RECOVERY_STARTUP_GRACE > 0 )); then
+    sleep "$RECOVERY_STARTUP_GRACE"
   fi
   attempt=1
   recovery_successes=0

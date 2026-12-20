@@ -98,8 +98,20 @@ cat > "$bin_dir/logger" <<'LOGGER'
 printf '%s\n' "$*" >> "$FAKE_LOG_FILE"
 LOGGER
 chmod +x "$bin_dir/curl" "$bin_dir/systemctl" "$bin_dir/logger"
+fake_viaduct="$tmp_dir/fake-viaduct"
+cat > "$fake_viaduct" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${FAKE_TUNNEL_ACTIVE:-0}" == "1" ]]; then
+  printf '%s\n' 'NAME PORT URL UP PID' 'termai-gateway-sjos0-live 8765 https://termai-gateway-sjos0-live.sg.viaduct.sh 1m 1234'
+else
+  printf '%s\n' 'No active tunnels on this machine'
+fi
+EOF
+chmod +x "$fake_viaduct"
 
 export PATH="$bin_dir:$PATH"
+export TERMAI_VIADUCT_BIN="$fake_viaduct"
+export TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE=0
 export CURL_BIN=curl SYSTEMCTL_BIN=systemctl LOGGER_BIN=logger
 export FAKE_SYSTEMCTL_LOG="$tmp_dir/systemctl.log"
 export FAKE_LOG_FILE="$tmp_dir/monitor.log"
@@ -171,7 +183,7 @@ grep -Fq "public edge failure (Caddy 404); bridge restart cooldown active" "$FAK
 [[ ! -s "$FAKE_SYSTEMCTL_LOG" ]] || { echo "404 cooldown must prevent another restart" >&2; exit 1; }
 
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
-date -d '2 minutes ago' +%s > "$tmp_dir/state/last-bridge-restart"
+date -d '6 minutes ago' +%s > "$tmp_dir/state/last-bridge-restart"
 if FAKE_PUBLIC_502_ALWAYS=1 "$monitor"; then echo "expected persistent Caddy 502 to remain unhealthy after one recovery attempt" >&2; exit 1; fi
 grep -Fq "restart termai-public-bridge.service" "$FAKE_SYSTEMCTL_LOG"
 grep -Fq "did not reach 2 consecutive successes after one controlled bridge restart" "$FAKE_LOG_FILE"
