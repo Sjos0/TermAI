@@ -12,6 +12,7 @@ on:
       - "deploy/systemd/termai-public-bridge-monitor.timer"
       - "deploy/systemd/termai-public-bridge-monitor.service"
       - "tests/public_gateway_monitor_spec.sh"
+      - "tests/public_bridge_config_spec.sh"
       - "scripts/install_public_gateway_bridge.sh"
       - "docs/remote-control-gateway.md"
 
@@ -19,15 +20,25 @@ permissions:
   contents: read
 
 jobs:
-  public-gateway:
+  monitor-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     steps:
       - uses: actions/checkout@v4
       - name: Run monitor regression tests
         run: bash tests/public_gateway_monitor_spec.sh
       - name: Verify stable public bridge host configuration
         run: bash tests/public_bridge_config_spec.sh
+
+  public-gateway:
+    # Ubuntu-hosted runners timed out to the Viaduct edge; use an independent
+    # macOS egress for the actual public reachability proof.
+    runs-on: macos-latest
+    needs: monitor-regression
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record external runner
+        run: echo "external_runner_os=$RUNNER_OS"
       - name: Verify public Gateway health and authenticated route
         shell: bash
         run: |
