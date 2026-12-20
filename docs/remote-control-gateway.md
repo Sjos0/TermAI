@@ -79,9 +79,9 @@ only public ingress and must forward directly to that port; never point it at th
 Vault API (`8766`), a dashboard, Nginx, or another local application.
 
 The dedicated stable subdomain for this deployment is
-`fluffy-panda-9cb1e5c3795e.sg.viaduct.sh`, assigned with Viaduct's `--pin` option so it remains stable across reconnects. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during validation. The previous shared hostname
+`termai-gateway-sjos0-live.sg.viaduct.sh`, requested with Viaduct's `--name termai-gateway-sjos0-live` option, which reserves the subdomain and keeps it stable across service restarts. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during validation. The previous shared hostname
 `termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
-must not be used by clients. `viaduct http --pin` requests a provider-assigned stable subdomain. The
+must not be used by clients. `viaduct http --name termai-gateway-sjos0-live` requests the fixed subdomain. The `--pin` flag only preserves an automatically generated URL across reconnects of one running client process; it does not preserve that URL across service restarts. The
 traffic inspector logs only method, path, status, and duration; it does not
 record request headers or bearer tokens.
 

@@ -3,7 +3,7 @@ set -uo pipefail
 
 LOCAL_HEALTH_URL="${TERMAI_GATEWAY_HEALTH_URL:-http://127.0.0.1:8765/health}"
 LOCAL_AUTH_URL="${TERMAI_GATEWAY_AUTH_URL:-http://127.0.0.1:8765/api/v1/capabilities}"
-PUBLIC_HOST="${TERMAI_PUBLIC_HOST:-fluffy-panda-9cb1e5c3795e.sg.viaduct.sh}"
+PUBLIC_HOST="${TERMAI_PUBLIC_HOST:-termai-gateway-sjos0-live.sg.viaduct.sh}"
 PUBLIC_HEALTH_URL="https://${PUBLIC_HOST}/health"
 PUBLIC_AUTH_URL="https://${PUBLIC_HOST}/api/v1/capabilities"
 CURL_BIN="${CURL_BIN:-curl}"

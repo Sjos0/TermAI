@@ -26,11 +26,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run monitor regression tests
         run: bash tests/public_gateway_monitor_spec.sh
+      - name: Verify stable public bridge host configuration
+        run: bash tests/public_bridge_config_spec.sh
       - name: Verify public Gateway health and authenticated route
         shell: bash
         run: |
           set -euo pipefail
-          host="fluffy-panda-9cb1e5c3795e.sg.viaduct.sh"
+          host="termai-gateway-sjos0-live.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -58,7 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          host="fluffy-panda-9cb1e5c3795e.sg.viaduct.sh"
+          host="termai-gateway-sjos0-live.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
