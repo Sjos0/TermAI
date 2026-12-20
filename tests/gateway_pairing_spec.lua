@@ -26,3 +26,12 @@ local expired_token, expired_error = pairing.exchange(expired)
 assert(not expired_token and expired_error.code == "invalid_or_expired_pairing_code", "expired codes are rejected")
 assert(issued == 1, "invalid and reused codes do not issue credentials")
 print("gateway_pairing_spec: OK")
+
+local malformed = { "12345", "1234567", "12x456", "", 123456 }
+for _, invalid in ipairs(malformed) do
+  local invalid_token, invalid_error = pairing.exchange(invalid)
+  assert(not invalid_token and invalid_error.code == "invalid_pairing_code",
+    "malformed pairing credentials are rejected before token issuance")
+end
+assert(issued == 1, "malformed, expired and reused credentials never issue another token")
+print("gateway_pairing_spec: malformed-code matrix: OK")
