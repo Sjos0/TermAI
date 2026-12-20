@@ -3,6 +3,42 @@ import { PairingBroker } from "./pairing-broker.mjs";
 import { IpRateLimiter, ipRateLimits } from "./ip-rate-limiter.mjs";
 
 const GATEWAY_ID_PATTERN = /^[a-zA-Z0-9_-]{8,80}$/;
+const MAX_PAIR_BODY_BYTES = 1024;
+
+async function readBodyWithLimit(request, maxBytes) {
+  if (!request.body) return { tooLarge: false, text: "" };
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { tooLarge: false, text: new TextDecoder().decode(bytes) };
+}
 
 async function checkClientRateLimit(request, env) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -25,17 +61,25 @@ export default {
 
     if (url.pathname === "/v1/pair") {
       if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-      if (!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type") ?? "")) {
+      if (!/^application\\/json(?:;|$)/i.test(request.headers.get("Content-Type") ?? "")) {
         return Response.json({ error: "unsupported_media_type" }, { status: 415 });
       }
       const limitResponse = await checkClientRateLimit(request, env);
       if (!limitResponse.ok) return limitResponse;
-      const text = await request.text();
-      if (new TextEncoder().encode(text).byteLength > 1024) {
+
+      // Content-Length is only an early rejection optimization. The streamed
+      // byte counter below remains authoritative for chunked/unknown-length bodies.
+      const contentLength = request.headers.get("Content-Length");
+      if (contentLength !== null && Number(contentLength) > MAX_PAIR_BODY_BYTES) {
+        return Response.json({ error: "request_too_large" }, { status: 413 });
+      }
+
+      const bodyRead = await readBodyWithLimit(request, MAX_PAIR_BODY_BYTES);
+      if (bodyRead.tooLarge) {
         return Response.json({ error: "request_too_large" }, { status: 413 });
       }
       let body;
-      try { body = JSON.parse(text); } catch { body = null; }
+      try { body = JSON.parse(bodyRead.text); } catch { body = null; }
       if (!body || typeof body !== "object" || Array.isArray(body) ||
           typeof body.code !== "string" || !/^[0-9]{6}$/.test(body.code)) {
         return Response.json({ error: "invalid_pairing_code" }, { status: 400 });
