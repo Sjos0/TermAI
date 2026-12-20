@@ -69,10 +69,8 @@ local facade = {
 }
 local store = {
   authenticate = function(token, scope)
+    if token == string.rep("b", 64) then return nil, { code = "insufficient_scope" } end
     if token ~= string.rep("a", 64) then return nil, { code = "invalid_token" } end
-    if scope == "messages:write" and token == string.rep("b", 64) then
-      return nil, { code = "insufficient_scope" }
-    end
     return { id = "device-1", scopes = { scope } }
   end,
 }
@@ -91,7 +89,10 @@ local modules = {
   pairing = {
     exchange = function(code)
       calls.pairing = calls.pairing + 1
-      if code == "123456" then return string.rep("a", 64), { id = "device-paired" } end
+      if code == "123456" and not state.pairing_code_used then
+        state.pairing_code_used = true
+        return string.rep("a", 64), { id = "device-paired" }
+      end
       return nil, { code = "invalid_or_expired_pairing_code" }
     end,
   },
@@ -183,6 +184,20 @@ copas.addthread(function()
     .. "Connection: close\r\n\r\n" .. pair_body)
   assert(paired:match("^HTTP/1%.1 200"), "valid pairing code exchanges for a bearer token")
   assert(paired:find('"accessToken"', 1, true), "pairing returns the access token once")
+  local health = request("GET /health HTTP/1.1\r\nHost: localhost\r\n"
+    .. "Authorization: Bearer " .. string.rep("a", 64) .. "\r\nConnection: close\r\n\r\n")
+  assert(health:match("^HTTP/1%.1 200") and health:find('"ok":true', 1, true),
+    "health is served by the authenticated app adapter")
+  local health_no_auth = request("GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+  assert(health_no_auth:match("^HTTP/1%.1 401"), "health rejects missing bearer tokens")
+  local health_insufficient = request("GET /health HTTP/1.1\r\nHost: localhost\r\n"
+    .. "Authorization: Bearer " .. string.rep("b", 64) .. "\r\nConnection: close\r\n\r\n")
+  assert(health_insufficient:match("^HTTP/1%.1 403"), "health rejects insufficient scopes")
+  local health_invalid = request("GET /health HTTP/1.1\r\nHost: localhost\r\n"
+    .. "Authorization: Bearer " .. string.rep("e", 64) .. "\r\nConnection: close\r\n\r\n")
+  assert(health_invalid:match("^HTTP/1%.1 401"), "health rejects invalid bearer tokens")
+  local health_wrong_method = request("POST /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+  assert(health_wrong_method:match("^HTTP/1%.1 405"), "health rejects unsupported methods")
 
   local no_auth = request("GET /api/v1/sessions HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
   assert(no_auth:match("^HTTP/1%.1 401"), "protected route rejects missing bearer token")
