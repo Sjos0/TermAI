@@ -88,7 +88,12 @@ export class RelayConnector {
       this.socket = socket;
       socket.binaryType = "arraybuffer";
       socket.addEventListener("open", () => {
-        socket.send(JSON.stringify({ type: "connector.auth", token: this.config.connectorToken }));
+        socket.send(JSON.stringify({
+          type: "connector.auth",
+          token: this.config.connectorToken,
+          gatewayId: this.config.gatewayId,
+          capabilities: ["pair-code"],
+        }));
       }, { once: true });
       socket.addEventListener("message", (event) => {
         void this.handleMessage(event.data).catch((error) => {
@@ -111,7 +116,7 @@ export class RelayConnector {
         this.onReady();
         return;
       }
-      if (control.type === "grant.registered") {
+      if (control.type === "grant.registered" || control.type === "grant.revoked") {
         const pending = this.pending.get(control.requestId);
         if (pending) {
           clearTimeout(pending.timer);
@@ -121,6 +126,10 @@ export class RelayConnector {
         return;
       }
       if (control.type === "grant.rejected") throw new Error("relay_grant_rejected");
+      if (control.type === "pairing.request") {
+        await this.handlePairingRequest(control);
+        return;
+      }
       if (control.type === "client.connected") {
         this.session = null;
         return;
@@ -171,8 +180,20 @@ export class RelayConnector {
     return { grant, expiresAt };
   }
 
-  async issueInvite() {
-    const { grant, expiresAt } = await this.createGrant();
+  async revokeGrant(grant) {
+    if (!this.socket || this.socket.readyState !== 1) return;
+    const requestId = randomUUID();
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId);
+        reject(new Error("grant_revocation_timeout"));
+      }, 5000);
+      this.pending.set(requestId, { resolve, reject, timer });
+      this.socket.send(JSON.stringify({ type: "grant.revoke", requestId, grant }));
+    });
+  }
+
+  inviteUriForGrant(grant, expiresAt) {
     const payload = {
       version: 1,
       relayUrl: this.config.relayUrl,
@@ -183,6 +204,61 @@ export class RelayConnector {
       expiresAt,
     };
     return "termai://pair?data=" + Buffer.from(JSON.stringify(payload)).toString("base64url");
+  }
+
+  async issueInvite() {
+    const { grant, expiresAt } = await this.createGrant();
+    return this.inviteUriForGrant(grant, expiresAt);
+  }
+
+  async handlePairingRequest(control) {
+    const requestId = control?.requestId;
+    const code = control?.code;
+    const sendResult = (result) => {
+      if (!this.socket || this.socket.readyState !== 1) return;
+      this.socket.send(JSON.stringify({ type: "pairing.result", requestId, ...result }));
+    };
+    if (typeof requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(requestId) ||
+        typeof code !== "string" || !/^[0-9]{6}$/.test(code)) {
+      sendResult({ ok: false, status: 400, error: "invalid_pairing_request" });
+      return;
+    }
+
+    let grant;
+    let expiresAt;
+    try {
+      const issued = await this.createGrant();
+      grant = issued.grant;
+      expiresAt = issued.expiresAt;
+      const response = await this.gatewayRequest("POST", "/api/v1/pair", { code });
+      if (response.status < 200 || response.status >= 300) {
+        await this.revokeGrant(grant).catch(() => {});
+        let error = "invalid_pairing_code";
+        try {
+          const payload = JSON.parse(response.body);
+          if (typeof payload.error === "string" && /^[a-z0-9_]{1,64}$/.test(payload.error)) error = payload.error;
+        } catch {}
+        sendResult({ ok: false, status: response.status, error });
+        return;
+      }
+
+      let payload;
+      try { payload = JSON.parse(response.body); } catch { payload = null; }
+      if (!payload || typeof payload.accessToken !== "string" ||
+          payload.accessToken.length < 32 || payload.accessToken.length > 4096) {
+        await this.revokeGrant(grant).catch(() => {});
+        sendResult({ ok: false, status: 502, error: "invalid_gateway_pairing_response" });
+        return;
+      }
+      sendResult({
+        ok: true,
+        accessToken: payload.accessToken,
+        inviteUri: this.inviteUriForGrant(grant, expiresAt),
+      });
+    } catch {
+      if (grant) await this.revokeGrant(grant).catch(() => {});
+      sendResult({ ok: false, status: 502, error: "gateway_pairing_unavailable" });
+    }
   }
 
   async handleClientHello(clientHello) {

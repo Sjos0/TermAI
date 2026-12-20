@@ -48,9 +48,20 @@ export class RelayHub {
     this.state = state;
     this.env = env;
     this.rate = new Map();
+    this.pendingPairings = new Map();
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/internal/status") {
+      return Response.json({ connected: Boolean(this.getSocket("connector")) });
+    }
+    if (request.method === "POST" && url.pathname === "/internal/pair") {
+      return this.handlePairRequest(request, url);
+    }
+    if (url.pathname !== "/v1/connect") {
+      return Response.json({ error: "not_found" }, { status: 404 });
+    }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return Response.json({ error: "websocket_required" }, { status: 426 });
     }
@@ -60,12 +71,17 @@ export class RelayHub {
       return Response.json({ error: "rate_limited" }, { status: 429 });
     }
 
+    const gatewayId = url.searchParams.get("gateway_id") ?? "";
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(gatewayId)) {
+      return Response.json({ error: "invalid_gateway_id" }, { status: 400 });
+    }
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     this.state.acceptWebSocket(server);
     server.serializeAttachment({
       role: "pending",
+      gatewayId,
       ip,
       messageWindowAt: Date.now(),
       messageCount: 0,
@@ -163,10 +179,32 @@ export class RelayHub {
         closeSocket(socket, 1008, "connector_auth_failed");
         return;
       }
+      const attachment = socket.deserializeAttachment() ?? {};
+      if (typeof attachment.gatewayId !== "string" ||
+          (control.gatewayId != null && control.gatewayId !== attachment.gatewayId)) {
+        closeSocket(socket, 1008, "connector_gateway_mismatch");
+        return;
+      }
+      const supportsCodePairing = Array.isArray(control.capabilities) &&
+        control.capabilities.includes("pair-code");
       const previous = this.getSocket("connector");
       if (previous && previous !== socket) closeSocket(previous, 4001, "connector_replaced");
-      const attachment = socket.deserializeAttachment() ?? {};
-      socket.serializeAttachment({ ...attachment, role: "connector" });
+      const sessionId = crypto.randomUUID();
+      const broker = this.env.PAIRING_BROKER.get(this.env.PAIRING_BROKER.idFromName("global"));
+      const registration = await broker.fetch(new Request("https://pairing-broker.internal/internal/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gatewayId: attachment.gatewayId,
+          sessionId,
+          supportsCodePairing,
+        }),
+      }));
+      if (!registration.ok) {
+        closeSocket(socket, 1011, "connector_registration_failed");
+        return;
+      }
+      socket.serializeAttachment({ ...attachment, role: "connector", sessionId, supportsCodePairing });
       socket.send(JSON.stringify({ type: "connector.ready", protocolVersion: 1 }));
       return;
     }
@@ -219,6 +257,43 @@ export class RelayHub {
   }
 
   async handleConnectorControl(socket, control) {
+    if (control?.type === "grant.revoke" &&
+        typeof control.grant === "string" && control.grant.length >= 40 && control.grant.length <= 128) {
+      const digest = await sha256Hex(control.grant);
+      await this.state.storage.delete("grant:" + digest);
+      socket.send(JSON.stringify({
+        type: "grant.revoked",
+        requestId: typeof control.requestId === "string" ? control.requestId : "",
+      }));
+      return;
+    }
+
+    if (control?.type === "pairing.result") {
+      const pending = this.pendingPairings.get(control.requestId);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      this.pendingPairings.delete(control.requestId);
+      if (control.ok === true &&
+          typeof control.accessToken === "string" && control.accessToken.length >= 32 && control.accessToken.length <= 4096 &&
+          typeof control.inviteUri === "string" && control.inviteUri.startsWith("termai://pair?") && control.inviteUri.length <= 8192) {
+        pending.resolve(Response.json({
+          ok: true,
+          accessToken: control.accessToken,
+          inviteUri: control.inviteUri,
+        }, { headers: { "Cache-Control": "no-store", Pragma: "no-cache" } }));
+      } else {
+        const status = Number.isInteger(control.status) && control.status >= 400 && control.status <= 599
+          ? control.status : 502;
+        const error = typeof control.error === "string" && /^[a-z0-9_]{1,64}$/.test(control.error)
+          ? control.error : "pairing_failed";
+        pending.resolve(Response.json({ error }, {
+          status,
+          headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
+        }));
+      }
+      return;
+    }
+
     if (!control || control.type !== "grant.register" ||
         typeof control.grant !== "string" ||
         control.grant.length < 40 || control.grant.length > 128 ||
@@ -241,9 +316,63 @@ export class RelayHub {
     }));
   }
 
-  webSocketClose(socket, code, reason) {
-    const role = socket.deserializeAttachment()?.role;
+  async handlePairRequest(request, url) {
+    const gatewayId = url.searchParams.get("gateway_id") ?? "";
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(gatewayId)) {
+      return Response.json({ error: "invalid_gateway_id" }, { status: 400 });
+    }
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > 1024) {
+      return Response.json({ error: "request_too_large" }, { status: 413 });
+    }
+    let body;
+    try { body = JSON.parse(text); } catch { body = null; }
+    if (!body || typeof body.code !== "string" || !/^[0-9]{6}$/.test(body.code)) {
+      return Response.json({ error: "invalid_pairing_code" }, { status: 400 });
+    }
+    const connector = this.getSocket("connector");
+    const attachment = connector?.deserializeAttachment() ?? {};
+    if (!connector || attachment.gatewayId !== gatewayId) {
+      return Response.json({ error: "gateway_offline" }, { status: 503 });
+    }
+    if (attachment.supportsCodePairing !== true) {
+      return Response.json({ error: "connector_upgrade_required" }, { status: 426 });
+    }
+
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingPairings.delete(requestId);
+        resolve(Response.json({ error: "pairing_timeout" }, {
+          status: 504,
+          headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
+        }));
+      }, 30_000);
+      this.pendingPairings.set(requestId, { resolve, timer });
+      try {
+        connector.send(JSON.stringify({ type: "pairing.request", requestId, code: body.code }));
+      } catch {
+        clearTimeout(timer);
+        this.pendingPairings.delete(requestId);
+        resolve(Response.json({ error: "gateway_offline" }, { status: 503 }));
+      }
+    });
+  }
+
+  async webSocketClose(socket, code, reason) {
+    const attachment = socket.deserializeAttachment() ?? {};
+    const role = attachment.role;
     if (role === "connector") {
+      if (attachment.gatewayId && attachment.sessionId) {
+        try {
+          const broker = this.env.PAIRING_BROKER.get(this.env.PAIRING_BROKER.idFromName("global"));
+          await broker.fetch(new Request("https://pairing-broker.internal/internal/unregister", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ gatewayId: attachment.gatewayId, sessionId: attachment.sessionId }),
+          }));
+        } catch { /* the broker also prunes sockets that no longer answer status probes */ }
+      }
       for (const peer of this.state.getWebSockets()) {
         if (peer !== socket && peer.deserializeAttachment()?.role === "client") {
           closeSocket(peer, 1013, "gateway_disconnected");

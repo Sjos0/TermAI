@@ -15,6 +15,10 @@ class_name = "RelayHub"
 name = "IP_RATE_LIMITER"
 class_name = "IpRateLimiter"
 
+[[durable_objects.bindings]]
+name = "PAIRING_BROKER"
+class_name = "PairingBroker"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayHub"]
@@ -22,3 +26,7 @@ new_sqlite_classes = ["RelayHub"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["IpRateLimiter"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["PairingBroker"]
