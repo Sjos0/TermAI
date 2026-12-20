@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0-live.sg.viaduct.sh"
+          host="fluffy-panda-9cb1e5c3795e.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -58,7 +58,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          host="termai-gateway-sjos0-live.sg.viaduct.sh"
+          host="fluffy-panda-9cb1e5c3795e.sg.viaduct.sh"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 

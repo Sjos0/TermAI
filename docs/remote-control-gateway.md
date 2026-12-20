@@ -78,11 +78,12 @@ Keep the Gateway bound to loopback at `127.0.0.1:8765`. The Viaduct process is t
 only public ingress and must forward directly to that port; never point it at the
 Vault API (`8766`), a dashboard, Nginx, or another local application.
 
-The dedicated pinned subdomain for this deployment is
-`termai-gateway-sjos0-live.sg.viaduct.sh`. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during external validation. The previous shared hostname
+The dedicated stable subdomain for this deployment is
+`fluffy-panda-9cb1e5c3795e.sg.viaduct.sh`, assigned with Viaduct's `--pin` option so it remains stable across reconnects. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during validation. The previous shared hostname
 `termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
-must not be used by clients. `viaduct http --name` requests a named, pinned
-subdomain; do not combine `--name` with `--pin`.
+must not be used by clients. `viaduct http --pin` requests a provider-assigned stable subdomain. The
+traffic inspector logs only method, path, status, and duration; it does not
+record request headers or bearer tokens.
 
 Install or update the bridge and its monitor from the repository root:
 
