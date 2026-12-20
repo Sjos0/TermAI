@@ -105,17 +105,6 @@ probe_pairing_endpoint() {
 
 tunnel_is_active() {
   local output
-  if [[ "$VIADUCT_BIN" == */* ]]; then
-    if [[ ! -x "$VIADUCT_BIN" ]]; then
-      log "Viaduct status unavailable: binary is not executable at configured path"
-      return 1
-    fi
-  else
-    if ! command -v "$VIADUCT_BIN" >/dev/null 2>&1; then
-      log "Viaduct status unavailable: binary not found on PATH"
-      return 1
-    fi
-  fi
   if [[ "$EUID" -eq 0 ]]; then
     [[ -x "$RUNUSER_BIN" ]] || {
       log "Viaduct status unavailable: runuser binary missing"
@@ -129,6 +118,15 @@ tunnel_is_active() {
         return 1
       }
   else
+    if [[ "$VIADUCT_BIN" == */* ]]; then
+      if [[ ! -x "$VIADUCT_BIN" ]]; then
+        log "Viaduct status unavailable: binary is not executable at configured path"
+        return 1
+      fi
+    elif ! command -v "$VIADUCT_BIN" >/dev/null 2>&1; then
+      log "Viaduct status unavailable: binary not found on PATH"
+      return 1
+    fi
     output="$(timeout 15 "$VIADUCT_BIN" list 2>/dev/null)" || {
       log "Viaduct status unavailable: list command timed out or failed"
       return 1
