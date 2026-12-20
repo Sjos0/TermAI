@@ -108,9 +108,10 @@ bearer token is expected to return HTTP 401 with
 `WWW-Authenticate: Bearer realm="TermAI Gateway"` and
 `{"error":{"code":"invalid_token"}}`. The monitor uses this deliberate
 unauthenticated response to identify the Gateway without storing or logging a
-device token. A well-formed fictitious pairing code must reach
-`POST /api/v1/pair` and receive HTTP 401 with
-`invalid_pairing_code`; a Host-not-trusted response or the Humanoid Dance
+device token. The one-time public pairing smoke uses a five-digit sentinel, which cannot
+match an active six-digit pairing code, and expects a Gateway-specific pairing
+validation response. Scheduled monitoring never submits pairing requests or
+consumes live pairing codes. A Host-not-trusted response or the Humanoid Dance
 Portal headers are an upstream mismatch, not a Gateway response.
 
 To inspect supervision without exposing credentials:

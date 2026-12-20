@@ -64,8 +64,8 @@ jobs:
 
           pairing_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
             --request POST --header 'Content-Type: application/json' \
-            --data-binary '{"code":"000000"}' --dump-header "$tmp_dir/pair.headers" \
+            --data-binary '{"code":"00000"}' --dump-header "$tmp_dir/pair.headers" \
             --output "$tmp_dir/pair.body" --write-out '%{http_code}' \
             "https://$host/api/v1/pair")"
-          test "$pairing_status" = "401"
-          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_pairing_code"' "$tmp_dir/pair.body"
+          case "$pairing_status" in 400|401) ;; *) echo "unexpected pairing status=$pairing_status"; exit 1 ;; esac
+          grep -Eq '"code"[[:space:]]*:[[:space:]]*"(invalid_pairing_code|invalid_pairing_code_format)"' "$tmp_dir/pair.body"
