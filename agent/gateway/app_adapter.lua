@@ -37,12 +37,15 @@ end
 function M.dispatch(conn, req, modules, ctx, state)
   local kind, id, scope = match(req.path, req.method)
   if not kind then return false end
+  if kind == "health" and req.method ~= "GET" then
+    response.send_error(conn, modules.json, 405, "method_not_allowed")
+    return true
+  end
   local device, auth_error = auth.authenticate(req, modules.store, scope)
   if not device then response.send_error(conn, modules.json,
     auth_error == "insufficient_scope" and 403 or 401, auth_error); return true end
   local json, app = modules.json, modules.app
-  if (kind == "health" and req.method ~= "GET")
-      or (kind == "sessions" and req.method ~= "GET")
+  if (kind == "sessions" and req.method ~= "GET")
       or (kind == "create" and req.method ~= "POST")
       or (kind == "messages" and req.method ~= "GET" and req.method ~= "POST")
       or (kind == "stop" and req.method ~= "POST")

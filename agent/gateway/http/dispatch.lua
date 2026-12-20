@@ -5,10 +5,6 @@ local request_parser, response, auth, events, pairing_limit = require("agent.gat
 local function dispatch(conn, request, modules, ctx, state)
   if app_adapter.dispatch(conn, request, modules, ctx, state) then return end
   local json, facade, store = modules.json, modules.facade, modules.store
-  if request.path == "/health" and request.method == "GET" then
-    return response.send_response(conn, json, 200, { status = "ok", service = "termai-gateway" })
-  end
-
   local required_scope
   if request.path == "/api/v1/pair" and request.method == "POST" then
     if not pairing_limit.allow(conn, state) then
