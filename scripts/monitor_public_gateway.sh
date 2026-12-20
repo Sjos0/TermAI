@@ -16,7 +16,7 @@ RECOVERY_RETRIES="${TERMAI_PUBLIC_RECOVERY_RETRIES:-15}"
 RECOVERY_DELAY="${TERMAI_PUBLIC_RECOVERY_DELAY:-1}"
 RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-300}"
 RECOVERY_STARTUP_GRACE="${TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE:-15}"
-VIADUCT_BIN="${TERMAI_VIADUCT_BIN:-/home/ubuntu/.local/bin/viaduct}"
+VIADUCT_BIN="${TERMAI_VIADUCT_BIN:-viaduct}"
 PUBLIC_TUNNEL_NAME="${TERMAI_PUBLIC_TUNNEL_NAME:-termai-gateway-sjos0-live}"
 VIADUCT_USER="${TERMAI_VIADUCT_USER:-ubuntu}"
 RUNUSER_BIN="${TERMAI_RUNUSER_BIN:-/usr/sbin/runuser}"
@@ -105,7 +105,11 @@ probe_pairing_endpoint() {
 
 tunnel_is_active() {
   local output
-  [[ -x "$VIADUCT_BIN" ]] || return 1
+  if [[ "$VIADUCT_BIN" == */* ]]; then
+    [[ -x "$VIADUCT_BIN" ]] || return 1
+  else
+    command -v "$VIADUCT_BIN" >/dev/null 2>&1 || return 1
+  fi
   if [[ "$EUID" -eq 0 ]]; then
     [[ -x "$RUNUSER_BIN" ]] || {
       log "Viaduct status unavailable: runuser binary missing"
