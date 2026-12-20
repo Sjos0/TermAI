@@ -129,14 +129,10 @@ successful 401 cannot hide an earlier edge failure. It also checks the public
 pairing POST route with a deliberately malformed five-digit sentinel; the
 expected invalid-code response confirms route reachability without consuming a
 real pairing code. Caddy errors or transport failures on that POST trigger the
-same bounded recovery path. Before restarting, the monitor checks whether the
-named Viaduct tunnel is still active; an active tunnel suppresses a restart so
-a transient Caddy edge error does not create a restart loop. When the tunnel is
-absent, the monitor restarts the bridge at most once per five-minute cooldown,
-waits for public-route propagation, and requires three consecutive complete
-health/auth probe sets plus a successful pairing-route check before reporting
-recovery. A non-Gateway upstream identity mismatch still suppresses blind
-restarts.
+same bounded recovery path. The monitor restarts the bridge at most once per
+five-minute cooldown and requires three consecutive complete health/auth probe
+sets plus a successful pairing-route check before reporting recovery. A
+non-Gateway upstream identity mismatch still suppresses blind restarts.
 
 ## Protocol v1 surface
 

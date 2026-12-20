@@ -7,16 +7,12 @@ User=root
 StateDirectory=termai-public-bridge-monitor
 StateDirectoryMode=0750
 Environment=TERMAI_PUBLIC_HOST=termai-gateway-sjos0-live.sg.viaduct.sh
-Environment=TERMAI_VIADUCT_BIN=/home/ubuntu/.local/bin/viaduct
-Environment=TERMAI_PUBLIC_TUNNEL_NAME=termai-gateway-sjos0-live
-Environment=TERMAI_VIADUCT_USER=ubuntu
-Environment=TMPDIR=/var/lib/termai-public-bridge-monitor
 Environment=TERMAI_MONITOR_STATE_DIR=/var/lib/termai-public-bridge-monitor
 ExecStart=/usr/local/libexec/termai-public-bridge-monitor.sh
 NoNewPrivileges=yes
-PrivateTmp=no
+PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=
 AmbientCapabilities=

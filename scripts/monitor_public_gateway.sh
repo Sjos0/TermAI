@@ -16,10 +16,6 @@ RECOVERY_RETRIES="${TERMAI_PUBLIC_RECOVERY_RETRIES:-15}"
 RECOVERY_DELAY="${TERMAI_PUBLIC_RECOVERY_DELAY:-1}"
 RESTART_COOLDOWN="${TERMAI_PUBLIC_RESTART_COOLDOWN:-300}"
 RECOVERY_STARTUP_GRACE="${TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE:-15}"
-VIADUCT_BIN="${TERMAI_VIADUCT_BIN:-viaduct}"
-PUBLIC_TUNNEL_NAME="${TERMAI_PUBLIC_TUNNEL_NAME:-termai-gateway-sjos0-live}"
-VIADUCT_USER="${TERMAI_VIADUCT_USER:-ubuntu}"
-RUNUSER_BIN="${TERMAI_RUNUSER_BIN:-/usr/sbin/runuser}"
 STATE_DIR="${TERMAI_MONITOR_STATE_DIR:-/var/lib/termai-public-bridge-monitor}"
 TAG="termai-public-gateway-monitor"
 LAST_STATUS=""
@@ -103,43 +99,6 @@ probe_pairing_endpoint() {
   return 0
 }
 
-tunnel_is_active() {
-  local output
-  if [[ "$EUID" -eq 0 ]]; then
-    [[ -x "$RUNUSER_BIN" ]] || {
-      log "Viaduct status unavailable: runuser binary missing"
-      return 1
-    }
-    output="$(timeout 15 "$RUNUSER_BIN" -u "$VIADUCT_USER" -- env \
-      HOME="/home/$VIADUCT_USER" \
-      PATH="/home/$VIADUCT_USER/.local/bin:/usr/local/bin:/usr/bin:/bin" \
-      "$VIADUCT_BIN" list 2>/dev/null)" || {
-        log "Viaduct status unavailable: list command timed out or failed"
-        return 1
-      }
-  else
-    if [[ "$VIADUCT_BIN" == */* ]]; then
-      if [[ ! -x "$VIADUCT_BIN" ]]; then
-        log "Viaduct status unavailable: binary is not executable at configured path"
-        return 1
-      fi
-    elif ! command -v "$VIADUCT_BIN" >/dev/null 2>&1; then
-      log "Viaduct status unavailable: binary not found on PATH"
-      return 1
-    fi
-    output="$(timeout 15 "$VIADUCT_BIN" list 2>/dev/null)" || {
-      log "Viaduct status unavailable: list command timed out or failed"
-      return 1
-    }
-  fi
-  if grep -Fq "$PUBLIC_TUNNEL_NAME" <<<"$output"; then
-    log "Viaduct tunnel $PUBLIC_TUNNEL_NAME is active"
-    return 0
-  fi
-  log "Viaduct list did not report $PUBLIC_TUNNEL_NAME as active"
-  return 1
-}
-
 probe_gateway_set() {
   local scope="$1"
   local health_url="$2"
@@ -220,12 +179,8 @@ if [[ "$bridge_started" -eq 0 ]] && \
   if [[ -r "$last_restart_file" ]]; then
     read -r last_restart < "$last_restart_file" || last_restart=0
   fi
-  if tunnel_is_active; then
-    log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); named Viaduct tunnel $PUBLIC_TUNNEL_NAME is still active, suppressing restart"
-    exit 1
-  fi
   if [[ ! "$RESTART_COOLDOWN" =~ ^[0-9]+$ ]]; then
-    RESTART_COOLDOWN=300
+    RESTART_COOLDOWN=90
   fi
   if [[ "$last_restart" =~ ^[0-9]+$ ]] && (( now - last_restart < RESTART_COOLDOWN )); then
     log "unhealthy: public edge failure ($EDGE_FAILURE_REASON); bridge restart cooldown active"

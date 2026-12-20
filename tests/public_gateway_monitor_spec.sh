@@ -98,20 +98,8 @@ cat > "$bin_dir/logger" <<'LOGGER'
 printf '%s\n' "$*" >> "$FAKE_LOG_FILE"
 LOGGER
 chmod +x "$bin_dir/curl" "$bin_dir/systemctl" "$bin_dir/logger"
-fake_viaduct="$tmp_dir/fake-viaduct"
-cat > "$fake_viaduct" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${FAKE_TUNNEL_ACTIVE:-0}" == "1" ]]; then
-  printf '%s\n' 'NAME PORT URL UP PID' 'termai-gateway-sjos0-live 8765 https://termai-gateway-sjos0-live.sg.viaduct.sh 1m 1234'
-else
-  printf '%s\n' 'No active tunnels on this machine'
-fi
-EOF
-chmod +x "$fake_viaduct"
 
 export PATH="$bin_dir:$PATH"
-export TERMAI_VIADUCT_BIN="$fake_viaduct"
-export TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE=0
 export CURL_BIN=curl SYSTEMCTL_BIN=systemctl LOGGER_BIN=logger
 export FAKE_SYSTEMCTL_LOG="$tmp_dir/systemctl.log"
 export FAKE_LOG_FILE="$tmp_dir/monitor.log"
@@ -121,6 +109,7 @@ export TERMAI_MONITOR_STATE_DIR="$tmp_dir/state"
 export TERMAI_PUBLIC_PROBE_RETRIES=1 TERMAI_PUBLIC_PROBE_DELAY=0
 export TERMAI_PUBLIC_RECOVERY_RETRIES=3 TERMAI_PUBLIC_RECOVERY_DELAY=0
 export TERMAI_PUBLIC_RECOVERY_CONFIRMATIONS=2
+export TERMAI_PUBLIC_RECOVERY_STARTUP_GRACE=0
 
 : > "$FAKE_SYSTEMCTL_LOG"; : > "$FAKE_LOG_FILE"; rm -f "$FAKE_CURL_COUNT_FILE"
 if ! "$monitor"; then echo "expected healthy Gateway probe to pass" >&2; exit 1; fi
