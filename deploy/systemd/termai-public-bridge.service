@@ -1,0 +1,47 @@
+[Unit]
+Description=TermAI public reverse bridge (Viaduct)
+Wants=network-online.target
+Requires=termai-gateway.service
+BindsTo=termai-gateway.service
+PartOf=termai-gateway.service
+After=network-online.target termai-gateway.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/TermAI
+Environment=HOME=/home/ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/bin/sh -ec 'i=0; while [ "$i" -lt 30 ]; do status=$(/usr/bin/curl --silent --show-error --connect-timeout 2 --max-time 3 --output /dev/null --write-out "%%{http_code}" http://127.0.0.1:8765/health 2>/dev/null || true); case "$status" in 200|401) exit 0 ;; esac; i=$((i+1)); sleep 1; done; echo "TermAI Gateway did not become ready on 127.0.0.1:8765" >&2; exit 1'
+ExecStart=/home/ubuntu/.local/bin/viaduct http 8765 --name termai-gateway-sjos0 --region sg
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/.config/viaduct
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=termai-public-bridge
+
+[Install]
+WantedBy=multi-user.target

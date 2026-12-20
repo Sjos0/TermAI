@@ -1,0 +1,67 @@
+name: Public Gateway Smoke
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+  pull_request:
+    paths:
+      - ".github/workflows/public-gateway-smoke.yml"
+      - "deploy/systemd/termai-public-bridge.service"
+      - "scripts/monitor_public_gateway.sh"
+      - "deploy/systemd/termai-public-bridge-monitor.timer"
+      - "deploy/systemd/termai-public-bridge-monitor.service"
+      - "tests/public_gateway_monitor_spec.sh"
+      - "scripts/install_public_gateway_bridge.sh"
+      - "docs/remote-control-gateway.md"
+
+permissions:
+  contents: read
+
+jobs:
+  public-gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run monitor regression tests
+        run: bash tests/public_gateway_monitor_spec.sh
+      - name: Verify public Gateway health and authenticated route
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="termai-gateway-sjos0.sg.viaduct.sh"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          health_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+            --dump-header "$tmp_dir/health.headers" --output "$tmp_dir/health.body" \
+            --write-out '%{http_code}' "https://$host/health")"
+          test "$health_status" = "401"
+          grep -Fqi 'WWW-Authenticate: Bearer realm="TermAI Gateway"' "$tmp_dir/health.headers"
+          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/health.body"
+          ! grep -Eiq '^(server:[[:space:]]*waitress|x-dance-release:)' "$tmp_dir/health.headers"
+
+          auth_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+            --header 'Authorization: Bearer invalid-public-smoke-token' \
+            --dump-header "$tmp_dir/auth.headers" --output "$tmp_dir/auth.body" \
+            --write-out '%{http_code}' "https://$host/api/v1/capabilities")"
+          test "$auth_status" = "401"
+          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_token"' "$tmp_dir/auth.body"
+
+      - name: Verify public pairing route with a one-time fictitious code
+        if: github.event_name != 'schedule'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="termai-gateway-sjos0.sg.viaduct.sh"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          pairing_status="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+            --request POST --header 'Content-Type: application/json' \
+            --data-binary '{"code":"000000"}' --dump-header "$tmp_dir/pair.headers" \
+            --output "$tmp_dir/pair.body" --write-out '%{http_code}' \
+            "https://$host/api/v1/pair")"
+          test "$pairing_status" = "401"
+          grep -Eq '"code"[[:space:]]*:[[:space:]]*"invalid_pairing_code"' "$tmp_dir/pair.body"

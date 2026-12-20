@@ -72,11 +72,62 @@ pairing command to let that device change the global primary model; this elevate
 is independent of `messages:write`. Use `TermAI gateway device list` to inspect paired
 devices and `TermAI gateway device revoke <device-id> --confirm` to revoke one locally.
 
+## Public HTTPS bridge on a VPS
+
+Keep the Gateway bound to loopback at `127.0.0.1:8765`. The Viaduct process is the
+only public ingress and must forward directly to that port; never point it at the
+Vault API (`8766`), a dashboard, Nginx, or another local application.
+
+The dedicated pinned subdomain for this deployment is
+`termai-gateway-sjos0.sg.viaduct.sh`. The tunnel uses the Singapore region because the New York and London edge hosts returned an unrelated upstream during external validation. The previous shared hostname
+`termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
+must not be used by clients. `viaduct http --name` requests a named, pinned
+subdomain; do not combine `--name` with `--pin`.
+
+Install or update the bridge and its monitor from the repository root:
+
+```sh
+sudo ./scripts/install_public_gateway_bridge.sh
+```
+
+The systemd bridge waits for the local Gateway HTTP listener before opening the
+tunnel, is bound to the lifecycle of `termai-gateway.service`, and uses a
+bounded restart policy. The monitor timer checks every minute that both the
+loopback and public HTTPS endpoints identify as the TermAI Gateway. If the
+bridge unit is inactive, the monitor starts it; if the public hostname resolves
+to a different upstream while the bridge is active, it records an unhealthy
+diagnostic rather than blindly restarting a tunnel that may not own that name.
+A transient Caddy 502 triggers at most one controlled bridge restart per
+five-minute cooldown window, followed by a fresh health/auth probe. The
+scheduled GitHub Actions smoke check independently probes the public URL
+from a hosted runner every five minutes.
+
+The current health contract requires authentication. A request without a
+bearer token is expected to return HTTP 401 with
+`WWW-Authenticate: Bearer realm="TermAI Gateway"` and
+`{"error":{"code":"invalid_token"}}`. The monitor uses this deliberate
+unauthenticated response to identify the Gateway without storing or logging a
+device token. A well-formed fictitious pairing code must reach
+`POST /api/v1/pair` and receive HTTP 401 with
+`invalid_pairing_code`; a Host-not-trusted response or the Humanoid Dance
+Portal headers are an upstream mismatch, not a Gateway response.
+
+To inspect supervision without exposing credentials:
+
+```sh
+systemctl status termai-gateway.service termai-public-bridge.service
+systemctl status termai-public-bridge-monitor.timer
+journalctl -u termai-public-bridge.service -u termai-public-bridge-monitor.service --since today
+```
+
+The monitor never logs response bodies, pairing codes, bearer tokens, or
+Authorization headers.
+
 ## Protocol v1 surface
 
 | Method | Path | Scope | Purpose |
 |---|---|---|---|
-| GET | `/health` | Public | Minimal process health |
+| GET | `/health` | `sessions:read` | Authenticated Gateway health and identity |
 | POST | `/api/v1/pair` | Pair code + rate limit | Exchange one-time code for device token |
 | GET | `/api/v1/capabilities` | `sessions:read` | Runtime feature flags |
 | GET | `/api/v1/sessions` | `sessions:read` | List sessions |
