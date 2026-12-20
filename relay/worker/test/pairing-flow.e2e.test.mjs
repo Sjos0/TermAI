@@ -143,3 +143,47 @@ test("public WSS endpoint rejects requests without a WebSocket upgrade", async (
   assert.equal((await plain.json()).error, "websocket_required");
 
 });
+
+
+test("relay client can reconnect only with a freshly issued one-time grant", async () => {
+  const { hub, connector, workerEnv } = setup();
+  await hub.webSocketMessage(connector, JSON.stringify({
+    type: "connector.auth",
+    token: "connector-secret-for-test",
+    gatewayId: "gw_e2e_12345678",
+    capabilities: ["pair-code"],
+  }));
+
+  const firstGrant = "first-one-time-grant-".padEnd(43, "a");
+  await hub.webSocketMessage(connector, JSON.stringify({
+    type: "grant.register",
+    grant: firstGrant,
+    expiresAt: Date.now() + 60_000,
+  }));
+  const firstClient = new FakeSocket();
+  firstClient.serializeAttachment({ role: "pending", ip: "203.0.113.80", messageWindowAt: Date.now(), messageCount: 0 });
+  hub.state.sockets.push(firstClient);
+  await hub.webSocketMessage(firstClient, JSON.stringify({ type: "client.auth", grant: firstGrant }));
+  assert.equal(firstClient.attachment.role, "client");
+  assert.equal(firstClient.closed, null);
+
+  firstClient.close(1006, "network_lost");
+  await hub.webSocketClose(firstClient, 1006, "network_lost");
+
+  const secondGrant = "second-one-time-grant".padEnd(43, "b");
+  await hub.webSocketMessage(connector, JSON.stringify({
+    type: "grant.register",
+    grant: secondGrant,
+    expiresAt: Date.now() + 60_000,
+  }));
+  const secondClient = new FakeSocket();
+  secondClient.serializeAttachment({ role: "pending", ip: "203.0.113.81", messageWindowAt: Date.now(), messageCount: 0 });
+  hub.state.sockets.push(secondClient);
+  await hub.webSocketMessage(secondClient, JSON.stringify({ type: "client.auth", grant: secondGrant }));
+
+  assert.equal(secondClient.attachment.role, "client");
+  assert.equal(secondClient.closed, null);
+  assert.match(secondClient.sent.at(-1), /client.ready/);
+  assert.equal(connector.sent.filter((frame) => frame.includes("client.connected")).length, 2);
+  assert.equal(connector.sent.filter((frame) => frame.includes("client.disconnected")).length, 1);
+});
