@@ -61,7 +61,7 @@ export default {
 
     if (url.pathname === "/v1/pair") {
       if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-      if (!/^application\\/json(?:;|$)/i.test(request.headers.get("Content-Type") ?? "")) {
+      if (!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type") ?? "")) {
         return Response.json({ error: "unsupported_media_type" }, { status: 415 });
       }
       const limitResponse = await checkClientRateLimit(request, env);
