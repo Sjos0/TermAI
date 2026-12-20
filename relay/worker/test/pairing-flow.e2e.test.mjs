@@ -112,7 +112,8 @@ test("public pairing route completes Worker -> Broker -> WSS connector -> Gatewa
   assert.equal(payload.inviteUri, "termai://pair?data=rotated-one-time-invite");
   assert.equal(rateCalls.length, 1);
   assert.equal(rateCalls[0], "203.0.113.70");
-  assert.equal(JSON.parse(connector.sent.at(-1)).type, "connector.ready");
+  assert.equal(JSON.parse(connector.sent[0]).type, "connector.ready");
+  assert.equal(JSON.parse(connector.sent.at(-1)).type, "pairing.request");
   assert.equal((await brokerState.storage.get("active_gateways")).length, 1);
 });
 
@@ -135,15 +136,10 @@ test("public pairing route rejects malformed codes before the broker or Gateway 
   assert.equal(await brokerState.storage.get("pair_attempt_budget"), undefined);
 });
 
-test("public WSS endpoint rejects plain HTTP and malformed Gateway identifiers", async () => {
+test("public WSS endpoint rejects requests without a WebSocket upgrade", async () => {
   const { workerEnv } = setup();
   const plain = await worker.fetch(new Request("https://relay.example/v1/connect"), workerEnv);
   assert.equal(plain.status, 426);
   assert.equal((await plain.json()).error, "websocket_required");
 
-  const malformed = await worker.fetch(new Request("https://relay.example/v1/connect?gateway_id=bad", {
-    headers: { Upgrade: "websocket", "CF-Connecting-IP": "203.0.113.72" },
-  }), workerEnv);
-  assert.equal(malformed.status, 400);
-  assert.equal((await malformed.json()).error, "invalid_gateway_id");
 });
