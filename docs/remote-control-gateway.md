@@ -72,11 +72,73 @@ pairing command to let that device change the global primary model; this elevate
 is independent of `messages:write`. Use `TermAI gateway device list` to inspect paired
 devices and `TermAI gateway device revoke <device-id> --confirm` to revoke one locally.
 
+## Public HTTPS bridge on a VPS
+
+Keep the Gateway bound to loopback at `127.0.0.1:8765`. The Viaduct process is the
+only public ingress and must forward directly to that port; never point it at the
+Vault API (`8766`), a dashboard, Nginx, or another local application.
+
+The dedicated stable subdomain for this deployment is
+`termai-gateway-sjos0-live.nyc.viaduct.sh`, requested with Viaduct's `--name termai-gateway-sjos0-live` option. The bridge uses `--pool-size 8` rather than the CLI default of 40 idle data connections to keep the small VPS tunnel footprint bounded. The CLI rejects combining `--name` and `--pin`; the service uses the named subdomain so the same host is requested on service restarts. The tunnel uses the New York region (`nyc`); Singapore (`sg`) was refusing connections on port 4443 and London (`lon`) returned an unrelated upstream during validation. The previous shared hostname
+`termai-remote.nyc.viaduct.sh` was observed routing to an unrelated upstream and
+must not be used by clients. The
+traffic inspector logs only method, path, status, and duration; it does not
+record request headers or bearer tokens.
+
+Install or update the bridge and its monitor from the repository root:
+
+```sh
+sudo ./scripts/install_public_gateway_bridge.sh
+```
+
+The systemd bridge waits for the local Gateway HTTP listener before opening the
+tunnel, is bound to the lifecycle of `termai-gateway.service`, and uses a
+bounded restart policy. The monitor timer checks every minute that both the
+loopback and public HTTPS endpoints identify as the TermAI Gateway. If the
+bridge unit is inactive, the monitor starts it; if the public hostname resolves
+to a different upstream while the bridge is active, it records an unhealthy
+diagnostic rather than blindly restarting a tunnel that may not own that name.
+A Caddy 404/502 edge response triggers at most one controlled bridge restart
+per five-minute cooldown window, followed by a fresh health/auth probe. The
+scheduled GitHub Actions smoke check independently probes the public URL
+from a hosted runner every five minutes.
+
+The current health contract requires authentication. A request without a
+bearer token is expected to return HTTP 401 with
+`WWW-Authenticate: Bearer realm="TermAI Gateway"` and
+`{"error":{"code":"invalid_token"}}`. The monitor uses this deliberate
+unauthenticated response to identify the Gateway without storing or logging a
+device token. The one-time public pairing smoke uses a five-digit sentinel, which cannot
+match an active six-digit pairing code, and expects a Gateway-specific pairing
+validation response. Scheduled monitoring never submits pairing requests or
+consumes live pairing codes. A Host-not-trusted response or the Humanoid Dance
+Portal headers are an upstream mismatch, not a Gateway response.
+
+To inspect supervision without exposing credentials:
+
+```sh
+systemctl status termai-gateway.service termai-public-bridge.service
+systemctl status termai-public-bridge-monitor.timer
+journalctl -u termai-public-bridge.service -u termai-public-bridge-monitor.service --since today
+```
+
+The monitor never logs response bodies, pairing codes, bearer tokens, or
+Authorization headers. It retains Caddy 404/502 responses and curl transport
+failures (HTTP status 000) across the entire public probe window, so a later
+successful 401 cannot hide an earlier edge failure. It also checks the public
+pairing POST route with a deliberately malformed five-digit sentinel; the
+expected invalid-code response confirms route reachability without consuming a
+real pairing code. Caddy errors or transport failures on that POST trigger the
+same bounded recovery path. The monitor restarts the bridge at most once per
+five-minute cooldown and requires three consecutive complete health/auth probe
+sets plus a successful pairing-route check before reporting recovery. A
+non-Gateway upstream identity mismatch still suppresses blind restarts.
+
 ## Protocol v1 surface
 
 | Method | Path | Scope | Purpose |
 |---|---|---|---|
-| GET | `/health` | Public | Minimal process health |
+| GET | `/health` | `sessions:read` | Authenticated Gateway health and identity |
 | POST | `/api/v1/pair` | Pair code + rate limit | Exchange one-time code for device token |
 | GET | `/api/v1/capabilities` | `sessions:read` | Runtime feature flags |
 | GET | `/api/v1/sessions` | `sessions:read` | List sessions |
