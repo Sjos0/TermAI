@@ -7,7 +7,7 @@ on:
         description: "Public Gateway hostname to probe"
         required: false
         type: string
-        default: "termai-gateway-sjos0-live.sg.viaduct.sh"
+        default: "termai-gateway-sjos0-live.nyc.viaduct.sh"
   schedule:
     - cron: "*/5 * * * *"
   pull_request:
@@ -41,7 +41,7 @@ jobs:
     needs: monitor-regression
     timeout-minutes: 5
     env:
-      PUBLIC_HOST: ${{ github.event.inputs.public_host || 'termai-gateway-sjos0-live.sg.viaduct.sh' }}
+      PUBLIC_HOST: ${{ github.event.inputs.public_host || 'termai-gateway-sjos0-live.nyc.viaduct.sh' }}
     steps:
       - uses: actions/checkout@v4
       - name: Record external runner
