@@ -136,9 +136,7 @@ local function add(models_mod)
       io.write(c.green .. "  [OK] Modelo validado com sucesso.\n" .. c.reset)
     else
       io.write(c.red .. "  [FAIL] Falha na validação: " .. tostring(msg_t) .. "\n" .. c.reset)
-      io.write("\n")
-      io.write("  " .. c.white .. "1." .. c.reset .. " Manter mesmo assim\n")
-      io.write("  " .. c.white .. "2." .. c.reset .. " Remover modelo\n\n")
+      io.write("\n  " .. c.white .. "1." .. c.reset .. " Manter mesmo assim\n  " .. c.white .. "2." .. c.reset .. " Remover modelo\n\n")
       local opt = ui.prompt_read("Escolha")
       if opt == "2" then
         models_mod.remove_model(provider_id, model_id)
