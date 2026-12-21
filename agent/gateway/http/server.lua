@@ -62,6 +62,7 @@ function M.start(opts)
   local modules = {
     copas = copas, socket = socket, json = require("json"),
     store = store, approvals = approvals, pairing = pairing, facade = facade, runtime = runtime,
+    trusted_proxy_secret = opts.trusted_proxy_secret or os.getenv("TERMAI_TRUSTED_PROXY_SECRET"),
     app = require("agent.runtime.app_facade"),
     running = function() return state.running end,
     log = opts.log or function(event, detail)
