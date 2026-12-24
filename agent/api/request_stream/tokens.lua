@@ -21,7 +21,7 @@ function M.process_tokens(ctx, chunk)
   end
 
   if drop_is_suspicious then
-    local d = os.getenv("TMPDIR") or "/data/data/com.termux/files/usr/tmp"
+    local d = require("agent.paths.tmp").dir()
     local logf = io.open(d .. "/termai_debug.log", "a")
     if logf then
       logf:write(string.format("[%s] Queda suspeita bloqueada: provider=%d prev=%d est=%d\n",

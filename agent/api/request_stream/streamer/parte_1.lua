@@ -28,7 +28,7 @@ return function(M, N)
       key_attempts.finish(ctx, key_rounds)
       return key_rotation.handle_sync_result(fb, ctx, role, response, rcfg, reasoning, tool_calls)
     end
-    local flag_path = (os.getenv("TMPDIR") or "/data/data/com.termux/files/usr/tmp")
+    local flag_path = (require("agent.paths.tmp").dir()) -- respeita TMPDIR
       .. "/termai_stream.flag"
     os.remove(flag_path)
     local last_error

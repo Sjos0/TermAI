@@ -6,7 +6,7 @@ local M = {}
 function M.install_from_tarball(tarball_path, skill_name, dest_dir)
   dest_dir = dest_dir or skills_utils.get_global_skills_dir()
   os.execute('mkdir -p "' .. dest_dir .. '"')
-  local tmp_extract = (os.getenv("TMPDIR") or "/data/data/com.termux/files/usr/tmp")
+  local tmp_extract = (require("agent.paths.tmp").dir())
     .. "/termai_extract_" .. tostring(os.time())
   os.execute('mkdir -p "' .. tmp_extract .. '"')
   local h = io.popen('tar xzf "' .. tarball_path .. '" -C "' .. tmp_extract .. '" 2>&1')
