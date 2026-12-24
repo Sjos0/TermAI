@@ -50,11 +50,8 @@ end
 function M.summarize_args(name, args)
   local raw = normalize_line(extract_raw_summary(name, args))
   if raw == "" then return "" end
-  local masked = secret_mask.mask(raw)
-  if #masked > MAX_DETAIL_BYTES then
-    return masked:sub(1, MAX_DETAIL_BYTES) .. "…"
-  end
-  return masked
+  -- Sempre mascara ANTES de cortar em 500 bytes (UTF-8 seguro).
+  return secret_mask.mask_and_truncate(raw, MAX_DETAIL_BYTES, " … [truncado]")
 end
 
 function M.mask_and_truncate(value, max_bytes)

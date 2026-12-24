@@ -12,6 +12,22 @@ local function mask_assignment(s, key)
   return s
 end
 
+-- Corta string UTF-8 em até max_bytes sem partir caractere multibyte (acentos/emojis) no meio.
+local function utf8_safe_cut(s, max_bytes)
+  if #s <= max_bytes then return s end
+  local cut = max_bytes
+  -- Se o próximo byte após o corte é continuação (0x80..0xBF), recua até o byte inicial do codepoint.
+  local next_b = s:byte(cut + 1)
+  if next_b and next_b >= 0x80 and next_b <= 0xBF then
+    while cut > 0 do
+      local b = s:byte(cut)
+      cut = cut - 1
+      if b < 0x80 or b >= 0xC0 then break end
+    end
+  end
+  return s:sub(1, cut)
+end
+
 local SENSITIVE_KEYS = {
   "api_key", "API_KEY", "apikey", "APIKEY",
   "token", "TOKEN", "auth_token", "AUTH_TOKEN", "access_token", "ACCESS_TOKEN",
@@ -49,15 +65,16 @@ function M.mask(value)
   return s
 end
 
-function M.truncate(value, max_bytes)
+function M.truncate(value, max_bytes, suffix)
   local limit = max_bytes or DEFAULT_MAX_BYTES
   local s = tostring(value or "")
   if #s <= limit then return s end
-  return s:sub(1, limit) .. "\n… [truncado]"
+  return utf8_safe_cut(s, limit) .. (suffix or "\n… [truncado]")
 end
 
-function M.mask_and_truncate(value, max_bytes)
-  return M.truncate(M.mask(value), max_bytes)
+function M.mask_and_truncate(value, max_bytes, suffix)
+  -- Sempre mascara ANTES de cortar, para não sobrar pedaço de token na fronteira.
+  return M.truncate(M.mask(value), max_bytes, suffix)
 end
 
 return M
