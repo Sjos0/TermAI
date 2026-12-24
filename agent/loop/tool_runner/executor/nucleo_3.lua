@@ -1,13 +1,9 @@
 -- agent/loop/tool_runner/executor/nucleo_3.lua — helpers internos: executar_grupo_read.
 local resultado = require("lib.result")
-local events = require("agent.runtime.events")
+local tool_event = require("agent.runtime.tool_event_payload")
 
-local function emit(ctx, event_type, tc, fields)
-  if not ctx or not ctx.run_id then return end
-  local payload = fields or {}
-  payload.toolCallId = tc and tc.id or nil
-  payload.toolName = tc and tc.name or nil
-  events.publish(event_type, ctx.session_id, ctx.run_id, payload)
+local function emit(ctx, event_type, tc, fields, result)
+  tool_event.emit(ctx, event_type, tc, fields, result)
 end
 
 return function(M)
@@ -25,7 +21,7 @@ return function(M)
       local allowed, reason = hooks_engine.run("PreToolUse", tc.name, tools_mod.format_arg_str(tc.name, tc.args))
       if not allowed then
         denied[i] = reason or "Ferramenta bloqueada."
-        emit(ctx, "tool.denied", tc, { errorCode = "permission_denied" })
+        emit(ctx, "tool.denied", tc, { errorCode = "permission_denied" }, denied[i])
       end
     end
     if not (ctx and ctx.gateway_headless) then ui.tool_group_read_start(#tcs) end
@@ -63,7 +59,7 @@ return function(M)
           status = last_app == "CANCELLED" and "cancelled" or (ok and "succeeded" or "failed"),
           success = ok, elapsedMs = elapsed_ms, outputBytes = #tostring(result or ""),
           approvalType = last_app,
-        })
+        }, result)
       end
       names[#names + 1], oks[#oks + 1] = display.tc_preview(tc), ok
 

@@ -1,13 +1,9 @@
 -- agent/loop/tool_runner/executor/nucleo_2.lua — helpers internos: executar_individual.
 local resultado = require("lib.result")
-local events = require("agent.runtime.events")
+local tool_event = require("agent.runtime.tool_event_payload")
 
-local function emit(ctx, event_type, tc, fields)
-  if not ctx or not ctx.run_id then return end
-  local payload = fields or {}
-  payload.toolCallId = tc and tc.id or nil
-  payload.toolName = tc and tc.name or nil
-  events.publish(event_type, ctx.session_id, ctx.run_id, payload)
+local function emit(ctx, event_type, tc, fields, result)
+  tool_event.emit(ctx, event_type, tc, fields, result)
 end
 
 return function(M)
@@ -29,7 +25,7 @@ return function(M)
       result = "[FAIL] Ferramenta '" .. bad .. "' não existe. Disponíveis: "
              .. table.concat(avail, ", ")
       ui_end(ctx, disp, result, false)
-      emit(ctx, "tool.denied", tc, { errorCode = "unknown_tool" })
+      emit(ctx, "tool.denied", tc, { errorCode = "unknown_tool" }, result)
     else
       local json_ok, args_str = pcall(json.encode, tc.args or {})
       local tc_sig = tc.name .. ":" .. (json_ok and args_str or "")
@@ -41,7 +37,7 @@ return function(M)
                .. ") com os mesmos argumentos exatos já foi executada na iteração anterior. "
                .. "Se você precisa verificar o resultado ou realizar outro ajuste, prossiga de outra forma."
         ui_end(ctx, display_str, result, false)
-        emit(ctx, "tool.blocked", tc, { errorCode = "redundant_write" })
+        emit(ctx, "tool.blocked", tc, { errorCode = "redundant_write" }, result)
       else
         ctx.last_tool_sig = tc_sig
         local display_str = display.tc_display(tc)
@@ -55,7 +51,7 @@ return function(M)
           ui_start(ctx, display_str)
           result = "[FAIL] [PERMISSÃO NEGADA] " .. (reason or "Ferramenta bloqueada.")
           ui_end(ctx, display_str, result, false)
-          emit(ctx, "tool.denied", tc, { errorCode = "permission_denied" })
+          emit(ctx, "tool.denied", tc, { errorCode = "permission_denied" }, result)
           ctx.msgs[#ctx.msgs + 1] = {
             role         = "tool",
             tool_call_id = tc.id,
@@ -95,7 +91,7 @@ return function(M)
           status = last_app == "CANCELLED" and "cancelled" or (success and "succeeded" or "failed"),
           success = success, elapsedMs = elapsed_ms, outputBytes = #tostring(result or ""),
           approvalType = last_app,
-        })
+        }, result)
         ui_end(ctx, display_str, result, success)
 
         if not ctx.tool_cancelled then
