@@ -17,6 +17,7 @@ return function(M, N)
 
   function M.reset()
     if not store.delete_file(state._current) then return false end
+    pcall(function() require("agent.runtime.activity_store").delete(state._current) end)
     local now = date_utils.now_iso()
     local updated, current = store.update_session(state._current, function(entry)
       entry.msg_count = 0
@@ -39,6 +40,7 @@ return function(M, N)
       return nil, "outra instância está usando o histórico; tente novamente depois"
     end
     local deleted_id = state._current
+    pcall(function() require("agent.runtime.activity_store").delete(deleted_id) end)
     if not store.remove_session(deleted_id) then
       return nil, "não foi possível atualizar o índice após excluir a sessão"
     end

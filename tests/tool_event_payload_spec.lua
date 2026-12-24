@@ -117,4 +117,13 @@ assert(msgs[3].tool == "exec" and msgs[3].detail == "echo oi && ls" and msgs[3].
 assert_no_secret(msgs[3].output, "HISTOUT1", "history exec output")
 assert(msgs[4].tool == "Read" and msgs[4].detail == "README.md" and msgs[4].success == true)
 
+
+-- 3b. Teste estrito de ordem (mascarar ANTES de cortar):
+-- A regex JSON exige a aspa final. Se cortar antes de mascarar, o valor de my_auth_token vaza.
+local json_boundary = '{"my_auth_token":"' .. string.rep("Z", 495) .. 'END_SECRET"}'
+local json_res = secret_mask.mask_and_truncate(json_boundary, 500, " … [truncado]")
+assert_no_secret(json_res, "ZZZZZZZZZZ", "json secret boundary leak (cut ran before mask)")
+assert_no_secret(json_res, "END_SECRET", "json secret tail leak")
+assert(json_res:find("[REDACTED]", 1, true), "json secret deve ser mascarado como [REDACTED]")
+
 print("tool_event_payload_spec: OK")

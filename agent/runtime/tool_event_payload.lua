@@ -5,6 +5,7 @@ local M = {}
 
 local MAX_DETAIL_BYTES = 500
 local MAX_OUTPUT_BYTES = 2000
+local MAX_LABEL_BYTES = 120
 
 local function normalize_line(s)
   return tostring(s or ""):gsub("[\r\n]+", " "):match("^%s*(.-)%s*$") or ""
@@ -29,12 +30,19 @@ local function extract_raw_summary(name, args)
   if type(primary) == "string" and primary ~= "" then
     return primary
   end
-  for _, v in pairs(args) do
-    if type(v) == "string" and v ~= "" then
+  for k, v in pairs(args) do
+    if k ~= "activity" and k ~= "task_title" and type(v) == "string" and v ~= "" then
       return v
     end
   end
   return ""
+end
+
+local function sanitize_label(value)
+  if type(value) ~= "string" then return nil end
+  local line = normalize_line(value)
+  if line == "" then return nil end
+  return secret_mask.mask_and_truncate(line, MAX_LABEL_BYTES, " … [truncado]")
 end
 
 function M.parse_tool_call(tc)
@@ -63,12 +71,16 @@ function M.build_payload(tc, fields, result)
   for k, v in pairs(fields or {}) do
     payload[k] = v
   end
-  local name = tc and tc.name or nil
+  local name, args = M.parse_tool_call(tc or {})
   payload.toolCallId = tc and tc.id or nil
   payload.toolName = name
-  local detail = M.summarize_args(name, tc and tc.args or nil)
+  local detail = M.summarize_args(name, args)
   if detail ~= "" then
     payload.detail = detail
+  end
+  if type(args) == "table" then
+    payload.activity = sanitize_label(args.activity)
+    payload.taskTitle = sanitize_label(args.task_title)
   end
   if result ~= nil then
     payload.output = M.mask_and_truncate(result, MAX_OUTPUT_BYTES)
@@ -78,7 +90,11 @@ end
 
 function M.emit(ctx, event_type, tc, fields, result)
   if not ctx or not ctx.run_id then return end
-  events.publish(event_type, ctx.session_id, ctx.run_id, M.build_payload(tc, fields, result))
+  local payload = M.build_payload(tc, fields, result)
+  events.publish(event_type, ctx.session_id, ctx.run_id, payload)
+  pcall(function()
+    require("agent.runtime.activity_store").record_event(ctx.session_id, ctx.run_id, event_type, payload)
+  end)
 end
 
 return M
