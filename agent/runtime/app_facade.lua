@@ -48,6 +48,11 @@ end
 
 function M.messages(session_id) return read_messages(session_id) end
 
+function M.activities(session_id)
+  if not exists(session_id) then return nil end
+  return require("agent.runtime.activity_store").list(session_id)
+end
+
 function M.sessions()
   local result = {}
   for _, item in ipairs(session.list()) do

@@ -17,7 +17,9 @@ local function match(path, method)
   if path == "/sessions" then return method == "POST" and "create" or "sessions", nil,
     method == "POST" and "messages:write" or "sessions:read" end
   if path == "/models" then return "models", nil, "sessions:read" end
-  local id = path:match("^/sessions/([^/]+)/messages$")
+  local id = path:match("^/sessions/([^/]+)/activities$")
+  if valid_session_id(id) then return "activities", id, "sessions:read" end
+  id = path:match("^/sessions/([^/]+)/messages$")
   if valid_session_id(id) then
     return "messages", id, method == "POST" and "messages:write" or "sessions:read"
   end
@@ -47,6 +49,7 @@ function M.dispatch(conn, req, modules, ctx, state)
   local json, app = modules.json, modules.app
   if (kind == "sessions" and req.method ~= "GET")
       or (kind == "create" and req.method ~= "POST")
+      or (kind == "activities" and req.method ~= "GET")
       or (kind == "messages" and req.method ~= "GET" and req.method ~= "POST")
       or (kind == "stop" and req.method ~= "POST")
       or (kind == "approval" and req.method ~= "POST")
@@ -68,6 +71,10 @@ function M.dispatch(conn, req, modules, ctx, state)
       if not created then response.send_error(conn, json, 500, err.code)
       else response.send_response(conn, json, 200, { id = created }) end
     end
+  elseif kind == "activities" then
+    local activities = app.activities(id)
+    if not activities then response.send_error(conn, json, 404, "session_not_found")
+    else response.send_response(conn, json, 200, activities) end
   elseif kind == "messages" and req.method == "GET" then
     local history = app.messages(id)
     if not history then response.send_error(conn, json, 404, "session_not_found")

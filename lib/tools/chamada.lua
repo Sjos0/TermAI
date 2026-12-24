@@ -1,4 +1,14 @@
 -- lib/tools/chamada.lua — execução das tools: call, call_structured e format_arg_str (PreToolUse/PostToolUse).
+local function strip_meta_args(args)
+  if type(args) ~= "table" then return args end
+  if args.activity == nil and args.task_title == nil then return args end
+  local clean = {}
+  for k, v in pairs(args) do
+    if k ~= "activity" and k ~= "task_title" then clean[k] = v end
+  end
+  return clean
+end
+
 return function(tools, helpers, json, to_disabled_set)
   function tools.call(cmd_string, disabled_tools)
     local t_name, t_arg = cmd_string:match("^([^|]+)|(.*)$")
@@ -23,8 +33,8 @@ return function(tools, helpers, json, to_disabled_set)
   end
 
   -- Formatação do argumento primário que alimenta PreToolUse/PostToolUse (issue #52).
-  -- Dono único: call_structured e o runner (executor) usam esta função; não duplicar.
   function tools.format_arg_str(name, args)
+    args = strip_meta_args(args)
     if type(args) == "table" then
       local primary
       if name == "Grep" then
@@ -53,9 +63,10 @@ return function(tools, helpers, json, to_disabled_set)
     end
     local tool = tools.registry[name]
     if not tool then return "[FAIL] Ferramenta '" .. name .. "' não existe." end
+    local exec_args = strip_meta_args(args)
 
     if tool.schema and tool.schema.required then
-      local a = type(args) == "table" and args or {}
+      local a = type(exec_args) == "table" and exec_args or {}
       for _, req in ipairs(tool.schema.required) do
         if not a[req] or a[req] == "" then
           return "[FAIL] Argumento obrigatório ausente: '" .. req
@@ -65,7 +76,7 @@ return function(tools, helpers, json, to_disabled_set)
     end
 
     local hooks_engine = require("agent.hooks.engine")
-    local arg_str = tools.format_arg_str(name, args)
+    local arg_str = tools.format_arg_str(name, exec_args)
 
     if not opts.skip_pretool then
       local allowed, reason = hooks_engine.run("PreToolUse", name, arg_str)
@@ -74,7 +85,7 @@ return function(tools, helpers, json, to_disabled_set)
       end
     end
 
-    local ok, res = pcall(tool.execute, args)
+    local ok, res = pcall(tool.execute, exec_args)
     if not ok then return "[FAIL] Erro interno: " .. tostring(res) end
     hooks_engine.run("PostToolUse", name, arg_str, res)
     return res

@@ -1,9 +1,30 @@
 -- lib/tools/schema.lua — get_schema e get_docs, com filtro de tools desativadas e ordem estável.
+local function with_activity_fields(schema)
+  if type(schema) ~= "table" then return schema end
+  local copy = {}
+  for k, v in pairs(schema) do copy[k] = v end
+  local props = {}
+  if type(schema.properties) == "table" then
+    for k, v in pairs(schema.properties) do props[k] = v end
+  end
+  if not props.activity then
+    props.activity = {
+      type = "string",
+      description = "Frase curta no idioma do usuário descrevendo esta ação (ex.: 'Lendo arquivo').",
+    }
+  end
+  if not props.task_title then
+    props.task_title = {
+      type = "string",
+      description = "Título curto da tarefa do turno (informar apenas na primeira chamada de tool).",
+    }
+  end
+  copy.properties = props
+  return copy
+end
+
 return function(tools, helpers, json, to_disabled_set)
   --- get_schema([disabled_set])
-  -- disabled_set: tabela de lookup { Name = true, ... } ou array de nomes.
-  -- Omite tools desativadas; mantém ordem estável (table.sort).
-  -- Retorna nil se nenhuma tool com schema restar.
   function tools.get_schema(disabled)
     local dset = to_disabled_set(disabled)
     local names = {}
@@ -21,7 +42,7 @@ return function(tools, helpers, json, to_disabled_set)
         ["function"] = {
           name        = name,
           description = data.desc,
-          parameters  = data.schema,
+          parameters  = with_activity_fields(data.schema),
         }
       }
     end
