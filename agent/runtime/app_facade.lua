@@ -1,6 +1,8 @@
 -- Fachada semântica mínima para o contrato do TermAI Remoto.
 local session, models = require("session"), require("models")
 local session_store = require("session.store")
+local resultado = require("lib.result")
+local tool_event = require("agent.runtime.tool_event_payload")
 local M = {}
 
 local function safe_text(value, limit)
@@ -18,11 +20,27 @@ end
 
 local function read_messages(session_id)
   if not exists(session_id) then return nil end
-  local result = {}
+  local result, calls_by_id = {}, {}
   for _, item in ipairs(session_store.read_messages(session_id) or {}) do
     local dto = { role = item.role, content = item.content or "", created_at = item.timestamp }
-    if item.tool_call_id then dto.tool = item.tool_call_id
-    elseif item.tool_calls and #item.tool_calls > 0 then dto.tool = "call" end
+    if item.tool_calls and #item.tool_calls > 0 then
+      dto.tool = "call"
+      for _, tc in ipairs(item.tool_calls) do
+        local name, args = tool_event.parse_tool_call(tc)
+        if tc.id then calls_by_id[tc.id] = { name = name, args = args } end
+        if not dto.detail and name then
+          local d = tool_event.summarize_args(name, args)
+          if d ~= "" then dto.detail = d end
+        end
+      end
+    elseif item.tool_call_id then
+      local call = calls_by_id[item.tool_call_id]
+      dto.tool_call_id, dto.tool = item.tool_call_id, (call and call.name) or item.tool_call_id
+      local d = call and tool_event.summarize_args(call.name, call.args) or ""
+      if d ~= "" then dto.detail = d end
+      dto.content = tool_event.mask_and_truncate(item.content or "")
+      dto.output, dto.success = dto.content, resultado.sucesso(item.content or "")
+    end
     result[#result + 1] = dto
   end
   return result
@@ -118,11 +136,5 @@ function M.set_primary(ctx, provider, model)
   ctx.active, ctx.cfg = resolved, require("config").load()
   return { provider = provider, model = model, primary = true }
 end
-
-local source = debug.getinfo(1, "S").source:sub(2)
-local root = source:match("^(.*)/agent/runtime/app_facade.lua$") or "."
-local file = io.open(root .. "/VERSION", "r")
-M.version = file and (file:read("*l") or "unknown") or "unknown"
-if file then file:close() end
 
 return M
