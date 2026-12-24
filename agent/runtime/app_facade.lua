@@ -53,20 +53,23 @@ function M.activities(session_id)
   return require("agent.runtime.activity_store").list(session_id)
 end
 
+-- Só título e prévia: não processa ferramentas nem relista sessões a cada item.
 function M.sessions()
   local result = {}
   for _, item in ipairs(session.list()) do
-    local history = read_messages(item.id) or {}
-    local title, preview = item.id, ""
-    for _, message in ipairs(history) do
+    local title, last = item.id, nil
+    for _, message in ipairs(session_store.read_messages(item.id) or {}) do
       if message.role == "user" and title == item.id then
         local candidate = safe_text(message.content, 80)
         if candidate ~= "" then title = candidate end
       end
-      if message.content ~= "" then preview = safe_text(message.content, 160) end
+      if (message.content or "") ~= "" then last = message end
     end
+    local preview = last and last.content or ""
+    if last and last.tool_call_id then preview = tool_event.mask_and_truncate(preview) end
     result[#result + 1] = {
-      id = item.id, title = title, updated_at = item.last_activity, preview = preview,
+      id = item.id, title = title, updated_at = item.last_activity,
+      preview = safe_text(preview, 160),
     }
   end
   return result
