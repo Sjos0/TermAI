@@ -20,7 +20,7 @@ function M.create(args)
   if registry.exists(args.id) then
     return "[FAIL] agents_create: o agente '" .. args.id .. "' já existe."
   end
-  if blank(args.identity) then return "[FAIL] agents_create: 'identity' é obrigatório (vai para IDENTITY.md)." end
+  if blank(args.identity) then return "[FAIL] agents_create: 'identity' é obrigatório (vai para identity.json)." end
   if blank(args.functions) then return "[FAIL] agents_create: 'functions' é obrigatório (vai para AGENTS.md)." end
 
   local ok, err = workspace.create(args.id, args.name, args.identity, args.functions)
@@ -36,7 +36,7 @@ function M.create(args)
   end
 
   return "[OK] Agente '" .. args.id .. "' criado em " .. paths.workspace_abs(args.id)
-    .. ". USER.md copiado do orquestrador."
+    .. ". user.json copiado do orquestrador."
 end
 
 return M

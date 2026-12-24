@@ -33,9 +33,9 @@ check("config.json",         HOME .. "/.TermAI/config.json")
 check("workspace/",          HOME .. "/.TermAI/workspace", true)
 check("memory/",             HOME .. "/.TermAI/workspace/memory", true)
 check("SOUL.md",             HOME .. "/.TermAI/workspace/SOUL.md")
-check("IDENTITY.md",         HOME .. "/.TermAI/workspace/IDENTITY.md")
+check("identity.json",       HOME .. "/.TermAI/workspace/identity.json")
 check("MEMORY.md",           HOME .. "/.TermAI/workspace/MEMORY.md")
-check("USER.md",             HOME .. "/.TermAI/workspace/USER.md")
+check("user.json",           HOME .. "/.TermAI/workspace/user.json")
 io.write("\n")
 
 -- Módulos

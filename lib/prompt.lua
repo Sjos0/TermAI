@@ -42,12 +42,12 @@ Depois forneça sua resposta final, precisa e bem fundamentada.]=],
 
 function M.build(workspace, tools, session_id, cfg)
   local sys = ler(workspace.."/SOUL.md",     "Você é o TermAI.")
-           .."\n\n"..ler(workspace.."/IDENTITY.md",  "")
+           .."\n\n"..require("agent.runtime.agent_identity").format_prompt_block(workspace, "identity")
            .."\n\n"..ler(workspace.."/STRUCTURE.md", "")
            .."\n\n"..ler(workspace.."/AGENTS.md",    "")
            .."\n\n"..available.get_docs()  -- comandos da TUI (não são ferramentas): available.get_docs lista M.commands (#70)
            .."\n\n### MEMÓRIA DE LONGO PRAZO\n"..ler(workspace.."/MEMORY.md", "")
-           .."\n\n"..ler(workspace.."/USER.md", "")
+           .."\n\n"..require("agent.runtime.agent_identity").format_prompt_block(workspace, "user")
 
   if session_id then
     sys = sys .. "\n\n### SESSÃO ATIVA\nID: " .. session_id
@@ -91,7 +91,7 @@ Estes são fatos fixos sobre seu ambiente de execução. Não dependem de ferram
 - **Plataforma:** ]=] .. platform .. [=[. Shell via `Exec`.
 - **Memória persistente:** `~/.TermAI/workspace/memory/` — arquivos `.md` datados, indexados por `[[tags]]` para busca via `memory_search`.
 - **Arquitetura:** Código fonte em `~/TermAI/` (imutável). Dados e workspace em `~/.TermAI/` (gravável).
-- **Caminhos nas ferramentas de arquivo:** `Read`, `Write` e `Edit` resolvem caminhos relativos a partir de `~/.TermAI/workspace/`. Use caminhos simples como `USER.md` ou `memory/2026-05-05.md` — NÃO prefixe com `workspace/` (causa duplicação). Para arquivos fora do workspace, use caminhos absolutos começando com `/` ou `~`.
+- **Caminhos nas ferramentas de arquivo:** `Read`, `Write` e `Edit` resolvem caminhos relativos a partir de `~/.TermAI/workspace/`. Use caminhos simples como `user.json`, `identity.json` ou `memory/2026-05-05.md` — NÃO prefixe com `workspace/` (causa duplicação). Para arquivos fora do workspace, use caminhos absolutos começando com `/` ou `~`.
 ]=]
 
   sys = sys .. [=[
