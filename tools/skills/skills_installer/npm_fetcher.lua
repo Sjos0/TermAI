@@ -33,7 +33,7 @@ function M.download(package, version, dest_dir)
     tarball_name = tarball_name:sub(2)
   end
   local url = "https://registry.npmjs.org/" .. package .. "/-/" .. tarball_name .. "-" .. version .. ".tgz"
-  local tmpfile = os.getenv("TMPDIR") or "/data/data/com.termux/files/usr/tmp"
+  local tmpfile = require("agent.paths.tmp").dir()
   tmpfile = tmpfile .. "/termai_skill_" .. tostring(os.time()) .. ".tgz"
 
   local h = io.popen('curl -sL --max-time 30 "' .. url .. '" -o "' .. tmpfile .. '" 2>/dev/null')

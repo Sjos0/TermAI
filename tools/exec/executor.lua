@@ -29,7 +29,7 @@ function M.run(command, timeout, on_line)
     end
   end
 
-  local TMPDIR = os.getenv("TMPDIR") or "/data/data/com.termux/files/usr/tmp"
+  local TMPDIR = require("agent.paths.tmp").writable() or "/tmp"
   _count = _count + 1
   local tmp = TMPDIR .. "/termai_exec_" .. os.time() .. "_" .. _count .. ".sh"
 
@@ -42,9 +42,10 @@ function M.run(command, timeout, on_line)
   f:close()
 
   -- Passo 2: montar runner com/sem timeout
+  local quoted = "'" .. tmp:gsub("'", "'\\''") .. "'"
   local runner = timeout
-    and ("timeout " .. timeout .. " sh " .. tmp .. " 2>&1")
-    or  ("sh " .. tmp .. " 2>&1")
+    and ("timeout " .. timeout .. " sh " .. quoted .. " 2>&1")
+    or  ("sh " .. quoted .. " 2>&1")
 
   -- Passo 3: executar e capturar output
   local h   = io.popen(runner)
