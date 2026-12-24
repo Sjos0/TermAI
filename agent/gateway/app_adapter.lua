@@ -38,7 +38,7 @@ end
 
 function M.dispatch(conn, req, modules, ctx, state)
   local kind, id, scope = match(req.path, req.method)
-  if not kind then return false end
+  if not kind then return require("agent.gateway.agent_routes").dispatch(conn, req, modules, ctx) end
   if kind == "health" and req.method ~= "GET" then
     response.send_error(conn, modules.json, 405, "method_not_allowed")
     return true

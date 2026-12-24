@@ -1,6 +1,5 @@
 package.path = "./?.lua;./?/init.lua;./lib/?.lua;" .. package.path
 -- tests/agents_create_spec.lua — Criação de agentes independentes (agents_create).
-package.path = "./?.lua;./?/init.lua;./lib/?.lua;" .. package.path
 local portable_tmp = require("tests.helpers.tmp")
 
 local failures = 0
@@ -20,7 +19,8 @@ paths.base_override = root
 local function write(path, s) local f = io.open(path, "w"); f:write(s); f:close() end
 local function read(path) local f = io.open(path, "r"); if not f then return nil end; local s = f:read("*a"); f:close(); return s end
 
-write(root .. "/workspace/USER.md", "Samuka: desenvolvedor independente.\n")
+local user_json_src = '{"nome":"Samuka","notas":"desenvolvedor independente."}\n'
+write(root .. "/workspace/user.json", user_json_src)
 
 local create = require("tools.agents.create")
 
@@ -38,13 +38,13 @@ local ok_msg = create.create({ id = "pesquisa", name = "Pesquisador", identity =
 check(ok_msg:match("^%[OK%]") ~= nil, "criação válida retorna sucesso")
 
 local dir = paths.workspace_abs("pesquisa")
-local identity = read(dir .. "/IDENTITY.md") or ""
+local identity = read(dir .. "/identity.json") or ""
 local agents_md = read(dir .. "/AGENTS.md") or ""
-local user_md = read(dir .. "/USER.md") or ""
-check(identity:find("# Pesquisador", 1, true) ~= nil, "nome vai para o topo do IDENTITY.md")
-check(identity:find("Metódico e direto.", 1, true) ~= nil, "identidade vai para IDENTITY.md")
+local user_json = read(dir .. "/user.json") or ""
+check(identity:find('"nome"', 1, true) ~= nil and identity:find("Pesquisador", 1, true) ~= nil, "nome vai para identity.json")
+check(identity:find("Metódico e direto.", 1, true) ~= nil, "identidade vai para identity.json")
 check(agents_md:find("Pesquisar na web", 1, true) ~= nil, "funções vão para AGENTS.md")
-check(user_md == read(root .. "/workspace/USER.md"), "USER.md copiado do orquestrador (idêntico)")
+check(user_json == user_json_src, "user.json copiado do orquestrador (idêntico)")
 
 local cfg_list = require("config").get("agents.list") or {}
 local entry

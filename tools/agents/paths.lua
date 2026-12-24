@@ -26,6 +26,11 @@ function M.main_user_md()
   return M.root() .. "/workspace/USER.md"
 end
 
+-- user.json do orquestrador: copiado para todo agente independente novo.
+function M.main_user_json()
+  return M.root() .. "/workspace/user.json"
+end
+
 -- Id seguro para usar em caminho e shell. 'main' é reservado para o orquestrador.
 function M.valid_id(id)
   return type(id) == "string" and id ~= "main"
